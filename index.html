@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050b06">
 <title>Mesh Console</title>
 <style>
   :root {
@@ -177,6 +178,36 @@
     .deck { grid-template-columns: 1fr 1fr; }
     .display { grid-column: 1 / -1; grid-row: 1; height: 60vh; }
     .lower .glass { height: 55vh; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 8px; gap: 8px; }
+    .strip { gap: 8px 12px; }
+    .strip .screw, .lbar .screw { display: none; }
+    .plate { padding: 6px 12px 6px 8px; }
+    .plate h1 { font-size: 15px; }
+    .plate svg { width: 24px; height: 24px; }
+    .lamps { gap: 10px; }
+    .deck { grid-template-columns: 1fr; }
+    .display { height: 74vh; }
+    .dhead { gap: 6px 10px; }
+    #headSub { display: none; }
+    .dhead .mode { margin-left: auto; }
+    .keyer { flex-wrap: wrap; }
+    .keyer label { display: none; }
+    #text { flex: 1 1 100%; font-size: 16px; }
+    .tx { flex: 1; }
+    .dial { width: min(72vw, 240px); }
+    .lbar { flex-wrap: wrap; gap: 6px; }
+    .lbar .grow { display: none; }
+    .lower .glass { height: 65vh; }
+    #nodes th:nth-child(2), #nodes td:nth-child(2), #nodes th:nth-child(6), #nodes td:nth-child(6),
+    #packets th:nth-child(3), #packets td:nth-child(3), #packets th:nth-child(7), #packets td:nth-child(7),
+    #msgtable th:nth-child(3), #msgtable td:nth-child(3), #msgtable th:nth-child(5), #msgtable td:nth-child(5) { display: none; }
+    table { font-size: 12px; }
+    td, th { padding: 6px; }
+    .rlegend { display: none; }
+    .rinfo { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; }
+    .rtools { flex-wrap: wrap; }
   }
   @media (prefers-reduced-motion: reduce) { .knob, #needle { transition: none; } .lamp.blink i { animation: none; } }
   /* ---------- FRANKEE skin: the artwork replaces the yellow case. Remove class="skin" from <body class="skin"> for the yellow set. ---------- */

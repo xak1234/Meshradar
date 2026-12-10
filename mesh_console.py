@@ -7,6 +7,7 @@ API on 127.0.0.1. Nothing else should connect to the radio while it runs.
 """
 import argparse
 import csv
+import hmac
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 import traceback
 import webbrowser
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -44,6 +46,18 @@ CREATE INDEX IF NOT EXISTS ix_packets_ts ON packets(ts);
 CREATE INDEX IF NOT EXISTS ix_packets_from ON packets(from_id);
 CREATE INDEX IF NOT EXISTS ix_messages_packet ON messages(packet_id);
 """
+
+LOGIN_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Meshradar</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#050b06;color:#92fc62;font:15px Consolas,"DejaVu Sans Mono",monospace}
+form{width:min(340px,90vw);border:1px solid #2f6a22;border-radius:6px;padding:22px;background:#071208}
+h1{font:700 18px Bahnschrift,"Arial Narrow",sans-serif;letter-spacing:.12em;margin:0 0 6px}
+p{color:#76c653;margin:0 0 14px;font-size:13px}.err{color:#f0412b}
+input{width:100%;box-sizing:border-box;background:#030904;border:1px solid #2f6a22;color:#92fc62;font:inherit;font-size:16px;padding:10px;border-radius:4px}
+input:focus{outline:2px solid #92fc62}
+button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:4px;background:#92fc62;color:#041005;font:700 14px Bahnschrift,sans-serif;letter-spacing:.1em;cursor:pointer}</style></head>
+<body><form method="post" action="/login"><h1>MESHRADAR</h1><p>Enter the access key from the console's config.json.</p><!--err-->
+<input type="password" name="key" autocomplete="current-password" autofocus aria-label="Access key"><button type="submit">Unlock</button></form></body></html>"""
 
 NODE_COLS = ("num", "long_name", "short_name", "hw_model", "role", "last_heard",
              "snr", "hops", "lat", "lon", "alt", "battery", "chan_util",
@@ -313,9 +327,10 @@ class Radio:
 
 # ---- local web server ------------------------------------------------------
 class App:
-    def __init__(self, store, radio, bind, port, home=None):
+    def __init__(self, store, radio, bind, port, home=None, key=None, hosts=()):
         self.store, self.radio, self.bind, self.port, self.home = store, radio, bind, port, home
-        self.allowed_hosts = {"127.0.0.1", "localhost", bind}
+        self.key = key or None
+        self.allowed_hosts = {"127.0.0.1", "localhost", bind} | set(hosts or ())
 
 
 def make_handler(app):
@@ -327,14 +342,59 @@ def make_handler(app):
         def log_message(self, *args):
             pass
 
-        def allowed(self):
+        # Access rules:
+        #  - direct requests from this machine (loopback, no proxy headers): Host must be a local name
+        #  - everything else (LAN, Tailscale, or via a reverse proxy): needs the access key, as the
+        #    "mk" cookie (set by /login) or an X-Mesh-Key header. With no key configured, only hosts
+        #    listed in allowed_hosts get in.
+        #  - POSTs must be same-origin.
+        def is_local(self):
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return False
+            return not (self.headers.get("X-Forwarded-For") or self.headers.get("Forwarded"))
+
+        def host_ok(self):
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-            if host not in app.allowed_hosts:
-                return False
+            return host in app.allowed_hosts
+
+        def origin_ok(self):
             origin = self.headers.get("Origin")
-            if origin and (urlparse(origin).hostname or "") not in app.allowed_hosts:
+            if origin is None:
+                return True
+            return origin != "null" and (urlparse(origin).netloc or "") == (self.headers.get("Host") or "")
+
+        def key_ok(self):
+            if not app.key:
                 return False
-            return True
+            supplied = self.headers.get("X-Mesh-Key") or ""
+            if not supplied:
+                try:
+                    jar = SimpleCookie(self.headers.get("Cookie") or "")
+                    supplied = jar["mk"].value if "mk" in jar else ""
+                except Exception:
+                    supplied = ""
+            return bool(supplied) and hmac.compare_digest(supplied.encode("utf-8"), app.key.encode("utf-8"))
+
+        def access(self):
+            if self.is_local() or not app.key:
+                return "ok" if self.host_ok() else "forbidden"
+            return "ok" if self.key_ok() else "login"
+
+        def do_login(self):
+            if not app.key:
+                return self.send_json({"error": "no access key is configured"}, 404)
+            try:
+                length = min(max(int(self.headers.get("Content-Length") or 0), 0), 2048)
+                supplied = (parse_qs(self.rfile.read(length).decode("utf-8", "replace")).get("key") or [""])[0]
+            except Exception:
+                supplied = ""
+            if supplied and hmac.compare_digest(supplied.encode("utf-8"), app.key.encode("utf-8")):
+                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                cookie = "mk=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict%s" % (app.key, secure)
+                return self.send_body(b"", "text/plain", 303, {"Location": "/", "Set-Cookie": cookie})
+            time.sleep(1)
+            page = LOGIN_PAGE.replace("<!--err-->", '<p class="err">That key is not right.</p>')
+            return self.send_body(page.encode("utf-8"), "text/html; charset=utf-8", 401)
 
         def send_body(self, body, ctype, code=200, extra=None):
             self.send_response(code)
@@ -360,9 +420,17 @@ def make_handler(app):
                            extra={"Content-Disposition": 'attachment; filename="%s"' % name})
 
         def do_GET(self):
-            if not self.allowed():
-                return self.send_json({"error": "forbidden"}, 403)
             url = urlparse(self.path)
+            gate = self.access()
+            if gate == "forbidden":
+                return self.send_json({"error": "forbidden"}, 403)
+            if gate == "login":
+                if url.path in ("/", "/index.html"):
+                    return self.send_body(LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                return self.send_json({"error": "access key required"}, 401)
+            if url.path == "/logout":
+                return self.send_body(b"", "text/plain", 303,
+                                      {"Location": "/", "Set-Cookie": "mk=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"})
             qs = parse_qs(url.query)
 
             def arg(name, default=0):
@@ -426,9 +494,16 @@ def make_handler(app):
             return self.send_json({"error": "not found"}, 404)
 
         def do_POST(self):
-            if not self.allowed():
-                return self.send_json({"error": "forbidden"}, 403)
-            if urlparse(self.path).path != "/api/send":
+            path = urlparse(self.path).path
+            if not self.origin_ok():
+                return self.send_json({"error": "cross-site request refused"}, 403)
+            if path == "/login":
+                return self.do_login()
+            gate = self.access()
+            if gate != "ok":
+                return self.send_json({"error": "access key required" if gate == "login" else "forbidden"},
+                                      401 if gate == "login" else 403)
+            if path != "/api/send":
                 return self.send_json({"error": "not found"}, 404)
             if "application/json" not in (self.headers.get("Content-Type") or ""):
                 return self.send_json({"error": "send JSON"}, 415)
@@ -448,8 +523,8 @@ def make_handler(app):
     return Handler
 
 
-def load_config():
-    path = os.path.join(HERE, "config.json")
+def load_config(path=None):
+    path = path or os.environ.get("MESHRADAR_CONFIG") or os.path.join(HERE, "config.json")
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as fh:
             return json.load(fh)
@@ -457,7 +532,9 @@ def load_config():
 
 
 def main():
-    cfg = load_config()
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config")
+    cfg = load_config(pre.parse_known_args()[0].config)
     ap = argparse.ArgumentParser(description="Mesh Console")
     ap.add_argument("--host", default=cfg.get("radio_host", "192.168.0.8"), help="radio IP or hostname")
     ap.add_argument("--serial", default=cfg.get("radio_serial"), help="use a serial port instead, e.g. COM9")
@@ -465,13 +542,15 @@ def main():
     ap.add_argument("--port", type=int, default=int(cfg.get("port", 8791)), help="web page port")
     ap.add_argument("--db", default=cfg.get("db", os.path.join(HERE, "mesh.db")))
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--config", help="path to config.json (default: next to this file, or $MESHRADAR_CONFIG)")
     args = ap.parse_args()
 
     store = Store(args.db)
     radio = Radio(store, host=args.host, serial_port=args.serial)
     threading.Thread(target=radio.run, name="radio", daemon=True).start()
 
-    app = App(store, radio, args.listen, args.port, home=cfg.get("home"))
+    app = App(store, radio, args.listen, args.port, home=cfg.get("home"),
+              key=cfg.get("access_key"), hosts=cfg.get("allowed_hosts") or [])
     server = ThreadingHTTPServer((args.listen, args.port), make_handler(app))
     server.daemon_threads = True
     url = "http://%s:%d/" % ("127.0.0.1" if args.listen in ("0.0.0.0", "") else args.listen, args.port)
