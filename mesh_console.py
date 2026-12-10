@@ -131,6 +131,7 @@ class Radio:
         self.last_rx = None
         self.me = {}
         self.channels = [{"index": 0, "name": "Primary (default)", "primary": True}]
+        self.radio_cfg = {}
         pub.subscribe(self.on_packet, "meshtastic.receive")
         pub.subscribe(self.on_node, "meshtastic.node.updated")
         pub.subscribe(self.on_lost, "meshtastic.connection.lost")
@@ -246,6 +247,30 @@ class Radio:
             alt=p.get("altitude"), battery=m.get("batteryLevel"), chan_util=m.get("channelUtilization"),
             air_util=m.get("airUtilTx"), via_mqtt=1 if n.get("viaMqtt") else None)
 
+    @staticmethod
+    def read_radio_cfg(iface):
+        """The radio's LoRa and role settings, read-only. tx_power 0 means the region's maximum."""
+        try:
+            from meshtastic.protobuf import config_pb2
+            lc = iface.localNode.localConfig
+            L, D = config_pb2.Config.LoRaConfig, config_pb2.Config.DeviceConfig
+            md = getattr(iface, "metadata", None)
+            return {
+                "region": L.RegionCode.Name(lc.lora.region),
+                "preset": L.ModemPreset.Name(lc.lora.modem_preset),
+                "tx_enabled": bool(lc.lora.tx_enabled),
+                "tx_power_dbm": int(lc.lora.tx_power),
+                "hop_limit": int(lc.lora.hop_limit),
+                "rx_boosted_gain": bool(lc.lora.sx126x_rx_boosted_gain),
+                "override_duty_cycle": bool(lc.lora.override_duty_cycle),
+                "role": D.Role.Name(lc.device.role),
+                "rebroadcast": D.RebroadcastMode.Name(lc.device.rebroadcast_mode),
+                "firmware": getattr(md, "firmware_version", None) if md else None,
+            }
+        except Exception:
+            traceback.print_exc()
+            return {}
+
     def read_channels(self, iface):
         out = []
         try:
@@ -275,6 +300,7 @@ class Radio:
                 self.me = {"id": u.get("id"), "long": u.get("longName"),
                            "short": u.get("shortName"), "num": info.get("num")}
                 self.channels = self.read_channels(iface)
+                self.radio_cfg = self.read_radio_cfg(iface)
                 for n in list((iface.nodes or {}).values()):
                     self.sync_node(n)
                 self.connected = True
@@ -285,6 +311,7 @@ class Radio:
                     time.sleep(1)
                     tick += 1
                     if tick % 60 == 0:
+                        self.radio_cfg = self.read_radio_cfg(iface) or self.radio_cfg
                         for n in list((iface.nodes or {}).values()):
                             self.sync_node(n)
                         iface.sendHeartbeat()
@@ -457,7 +484,7 @@ def make_handler(app):
                     "connected": radio.connected, "status": radio.status, "target": radio.target,
                     "me": radio.me, "channels": radio.channels, "since": radio.since,
                     "last_rx": radio.last_rx, "counts": counts, "home": app.home,
-                    "max_bytes": MAX_TEXT_BYTES, "now": time.time()})
+                    "max_bytes": MAX_TEXT_BYTES, "radio": radio.radio_cfg, "now": time.time()})
             if path == "/api/nodes":
                 return self.send_json(store.q(
                     "SELECT * FROM nodes ORDER BY COALESCE(last_heard,0) DESC, long_name"))
