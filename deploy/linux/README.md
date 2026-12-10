@@ -1,6 +1,6 @@
 # Running Meshradar on a Linux server
 
-So a phone can reach it at home or away. Tested on Ubuntu 24.04 with Python 3.12, Caddy and Tailscale.
+So a phone can reach it at home or away. These are the same units the author runs on Ubuntu 24.04.5 LTS with Python 3.12, Caddy and Tailscale (paths and user changed).
 
 ```bash
 sudo useradd -r -m -d /opt/meshradar meshradar
