@@ -20,7 +20,8 @@ Built on Windows; the console itself is plain Python and runs anywhere the `mesh
 | `index.html` | The console UI (no build step, no external scripts) |
 | `skin.jpg` | Background artwork for the default green skin |
 | `run.cmd`, `start-hidden.ps1`, `hidden.vbs` | Start the console in the background and open the page |
-| `watchdog.ps1` | Optional health check for Task Scheduler, with alerts |
+| `watchdog.ps1`, `watchdog.py` | Optional health check with alerts (Windows Task Scheduler / Linux systemd or cron) |
+| `android/` | The Android app (a full-screen window onto the console), built by GitHub Actions |
 | `firmware/heltec-v3/` | Stock Meshtastic 2.7.26 for the Heltec V3, a flash script and a setup script |
 
 ## 1. Flash the radio (Heltec WiFi LoRa 32 V3)
@@ -79,6 +80,9 @@ http://127.0.0.1:8791/. Or run it directly: `python mesh_console.py` (add `--ser
 | `home` | `[lat, lon]` for the radar centre and distances. Without it there is no radar |
 | `alert_script` | Optional script the watchdog calls as `& <script> -Text "..." -Source "..."` |
 | `python` | Optional path to the Python that has `meshtastic` installed |
+| `access_key` | Required for any request that isn't made directly on the console's own machine (phone, other PCs, a reverse proxy). Browsers get a login page; the app sends it as a cookie |
+| `allowed_hosts` | Extra host names the console answers to, e.g. the name your reverse proxy uses |
+| `alert_command` | Linux watchdog: command (list) run with the alert text as the last argument |
 
 Only one program can hold the radio's API at a time. Close the console before using the Meshtastic CLI
 or phone app over Wi-Fi, or send through the console's API instead.
@@ -115,6 +119,32 @@ Create two tasks in Task Scheduler that run `wscript.exe "<folder>\hidden.vbs" "
   as faulty if it isn't linked or has heard nothing for 90 minutes. A fault that lasts 25 minutes sends
   one alert through `alert_script`, then one message when it recovers. `watchdog.ps1 -DryRun` logs what
   it would send.
+
+## 4. Phone
+
+The console works in a phone browser (it switches to a one-column layout on narrow screens), and there
+is an Android app: download `Meshradar-<version>.apk` from
+[Releases](https://github.com/xak1234/Meshradar/releases), install it (allow installs from your browser or
+file manager when asked), then enter the console address and the `access_key`. The gear button top right
+changes them later.
+
+To reach the console from a phone, run it on a machine that is always on and put it behind a reverse
+proxy with HTTPS, for example Caddy:
+
+```
+meshradar.example.lan {
+    reverse_proxy 127.0.0.1:8797
+}
+```
+
+with `"listen": "127.0.0.1"`, `"port": 8797`, an `access_key`, and the proxy's name in `allowed_hosts`.
+For use away from home, put that machine on a VPN such as Tailscale rather than opening it to the internet.
+
+On Linux, run it as a service (`mesh_console.py --no-browser --config /path/config.json`, `Restart=always`)
+and run `watchdog.py --config /path/config.json` from a 10-minute systemd timer or cron.
+
+To build the app yourself: `cd android && gradle assembleRelease` (Gradle 8.7, JDK 17, Android SDK 34).
+The workflow in `.github/workflows/android.yml` builds and signs it on `apk-v*` tags.
 
 ## Licence
 
