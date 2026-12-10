@@ -20,7 +20,7 @@
     background:
       repeating-linear-gradient(90deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px),
       linear-gradient(160deg, var(--case-hi) 0%, var(--case) 38%, #c99a0c 100%);
-    display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px;
+    display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); gap: 12px;
   }
   /* engraved lettering on the yellow case */
   .eng { font-stretch: 80%; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; font-size: 11px; color: var(--ink); }
@@ -168,6 +168,7 @@
   .rinfo .x { position: absolute; right: 6px; top: 3px; background: none; border: 0; color: #58c9ad; cursor: pointer; font-size: 18px; line-height: 1; }
   .skin .rlegend, .skin .rinfo dt, .skin .rinfo .x { color: #76c653; }
   .skin .rattr { color: #58a53f; }
+  .deck > *, .lower > *, .strip > * { min-width: 0; }
   .hide { display: none !important; }
   a.key { text-decoration: none; display: inline-block; }
   #msgtable tbody tr { cursor: pointer; }
