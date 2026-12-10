@@ -5,6 +5,8 @@ radio set: a station-select dial, digital readouts, an analogue signal meter and
 plots every station that shares its position. It sends and receives messages and logs every message,
 station and packet to SQLite.
 
+![Meshradar console showing the radar view over Leeds](docs/mesh.png)
+
 It also contains the firmware and scripts used to turn a Heltec WiFi LoRa 32 V3 into a Meshtastic node
 that sits on your Wi-Fi, so the console can reach it without a USB cable.
 
