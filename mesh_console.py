@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""Mesh Console: send, receive and log Meshtastic messages and nodes.
+
+One process holds the connection to the radio, logs everything to SQLite
+(mesh.db next to this file) and serves a local web page plus a small JSON
+API on 127.0.0.1. Nothing else should connect to the radio while it runs.
+"""
+import argparse
+import csv
+import io
+import json
+import os
+import sqlite3
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import meshtastic.serial_interface
+import meshtastic.tcp_interface
+from pubsub import pub
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_TEXT_BYTES = 200
+BROADCAST = "^all"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, direction TEXT NOT NULL,
+  from_id TEXT, from_name TEXT, to_id TEXT, channel INTEGER, text TEXT,
+  snr REAL, rssi REAL, hops INTEGER, packet_id INTEGER, status TEXT);
+CREATE TABLE IF NOT EXISTS nodes(
+  node_id TEXT PRIMARY KEY, num INTEGER, long_name TEXT, short_name TEXT,
+  hw_model TEXT, role TEXT, first_seen REAL, last_heard REAL, snr REAL,
+  hops INTEGER, lat REAL, lon REAL, alt REAL, battery REAL, chan_util REAL,
+  air_util REAL, via_mqtt INTEGER, packets INTEGER DEFAULT 0, updated REAL);
+CREATE TABLE IF NOT EXISTS packets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, from_id TEXT,
+  to_id TEXT, portnum TEXT, channel INTEGER, snr REAL, rssi REAL,
+  hops INTEGER, summary TEXT);
+CREATE INDEX IF NOT EXISTS ix_packets_ts ON packets(ts);
+CREATE INDEX IF NOT EXISTS ix_packets_from ON packets(from_id);
+CREATE INDEX IF NOT EXISTS ix_messages_packet ON messages(packet_id);
+"""
+
+NODE_COLS = ("num", "long_name", "short_name", "hw_model", "role", "last_heard",
+             "snr", "hops", "lat", "lon", "alt", "battery", "chan_util",
+             "air_util", "via_mqtt")
+
+
+def num_to_id(num):
+    if num is None:
+        return None
+    if num == 0xFFFFFFFF:
+        return BROADCAST
+    return "!%08x" % num
+
+
+class Store:
+    """Thread-safe wrapper round one SQLite connection."""
+
+    def __init__(self, path):
+        self.lock = threading.Lock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+
+    def q(self, sql, args=()):
+        with self.lock:
+            return [dict(r) for r in self.db.execute(sql, args).fetchall()]
+
+    def x(self, sql, args=()):
+        with self.lock:
+            cur = self.db.execute(sql, args)
+            self.db.commit()
+            return cur.lastrowid
+
+    def upsert_node(self, node_id, bump=False, **fields):
+        now = time.time()
+        sets, args = [], []
+        for col in NODE_COLS:
+            val = fields.get(col)
+            if val is None:
+                continue
+            if col == "last_heard":
+                sets.append("last_heard=MAX(COALESCE(last_heard,0),?)")
+            else:
+                sets.append(col + "=?")
+            args.append(val)
+        if bump:
+            sets.append("packets=COALESCE(packets,0)+1")
+        sets.append("updated=?")
+        args += [now, node_id]
+        with self.lock:
+            self.db.execute(
+                "INSERT OR IGNORE INTO nodes(node_id, first_seen, updated) VALUES(?,?,?)",
+                (node_id, now, now))
+            self.db.execute("UPDATE nodes SET " + ", ".join(sets) + " WHERE node_id=?", args)
+            self.db.commit()
+
+
+class Radio:
+    """Owns the radio connection, logs traffic, sends text."""
+
+    def __init__(self, store, host=None, serial_port=None):
+        self.store = store
+        self.host = host
+        self.serial_port = serial_port
+        self.iface = None
+        self.connected = False
+        self.status = "starting"
+        self.since = None
+        self.last_rx = None
+        self.me = {}
+        self.channels = [{"index": 0, "name": "Primary (default)", "primary": True}]
+        pub.subscribe(self.on_packet, "meshtastic.receive")
+        pub.subscribe(self.on_node, "meshtastic.node.updated")
+        pub.subscribe(self.on_lost, "meshtastic.connection.lost")
+
+    @property
+    def target(self):
+        return self.serial_port or self.host
+
+    # ---- events from the meshtastic library -------------------------------
+    def on_lost(self, interface=None):
+        self.connected = False
+        self.status = "connection lost, retrying"
+
+    def on_node(self, node, interface=None):
+        try:
+            self.sync_node(node)
+        except Exception:
+            traceback.print_exc()
+
+    def on_packet(self, packet, interface=None):
+        try:
+            self._on_packet(packet)
+        except Exception:
+            traceback.print_exc()
+
+    def _on_packet(self, packet):
+        d = packet.get("decoded") or {}
+        port = d.get("portnum") or ("ENCRYPTED" if packet.get("encrypted") else "UNKNOWN")
+        frm = packet.get("fromId") or num_to_id(packet.get("from"))
+        to = packet.get("toId") or num_to_id(packet.get("to"))
+        hops = None
+        if isinstance(packet.get("hopStart"), int):
+            hops = packet["hopStart"] - int(packet.get("hopLimit") or 0)
+            if hops < 0:
+                hops = None
+        snr, rssi = packet.get("rxSnr"), packet.get("rxRssi")
+        channel = int(packet.get("channel") or 0)
+        ts = time.time()
+        self.last_rx = ts
+        mine = bool(frm) and frm == self.me.get("id")
+
+        self.store.x(
+            "INSERT INTO packets(ts,from_id,to_id,portnum,channel,snr,rssi,hops,summary)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (ts, frm, to, port, channel, snr, rssi, hops, self.summarise(port, d)))
+
+        if port == "ROUTING_APP" and d.get("requestId"):
+            self.apply_ack(d.get("requestId"), frm, (d.get("routing") or {}).get("errorReason", "NONE"))
+
+        if frm and not mine and frm != BROADCAST:
+            self.store.upsert_node(frm, bump=True, last_heard=ts, snr=snr, hops=hops)
+
+        if port == "TEXT_MESSAGE_APP" and not mine:
+            self.store.x(
+                "INSERT INTO messages(ts,direction,from_id,from_name,to_id,channel,text,snr,rssi,hops,packet_id,status)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ts, "in", frm, self.node_name(frm), to, channel, d.get("text"),
+                 snr, rssi, hops, packet.get("id"), "received"))
+
+    def apply_ack(self, request_id, frm, reason):
+        rows = self.store.q("SELECT id, to_id FROM messages WHERE packet_id=? AND direction='out'", (request_id,))
+        for r in rows:
+            if reason and reason != "NONE":
+                status = "failed: " + reason
+            elif r["to_id"] == BROADCAST:
+                status = "heard by mesh"
+            elif frm == r["to_id"]:
+                status = "delivered"
+            else:
+                status = "relayed, not confirmed"
+            self.store.x("UPDATE messages SET status=? WHERE id=? AND status NOT IN ('delivered')", (status, r["id"]))
+
+    @staticmethod
+    def summarise(port, d):
+        try:
+            if port == "TEXT_MESSAGE_APP":
+                return (d.get("text") or "")[:120]
+            if port == "POSITION_APP":
+                p = d.get("position") or {}
+                if p.get("latitude") is not None:
+                    return "%.4f, %.4f" % (p.get("latitude"), p.get("longitude"))
+            if port == "NODEINFO_APP":
+                u = d.get("user") or {}
+                return "%s (%s) %s" % (u.get("longName", "?"), u.get("shortName", "?"), u.get("hwModel", ""))
+            if port == "TELEMETRY_APP":
+                t = d.get("telemetry") or {}
+                m = t.get("deviceMetrics") or {}
+                if m:
+                    return "battery %s%%, channel use %s%%" % (
+                        m.get("batteryLevel", "?"), round(m.get("channelUtilization", 0), 1))
+                return ", ".join(k for k in t.keys() if k != "time")
+            if port == "ROUTING_APP":
+                return "ack: " + str((d.get("routing") or {}).get("errorReason", "NONE"))
+        except Exception:
+            pass
+        return ""
+
+    def node_name(self, node_id):
+        rows = self.store.q("SELECT long_name FROM nodes WHERE node_id=?", (node_id,))
+        return (rows[0]["long_name"] if rows and rows[0]["long_name"] else node_id)
+
+    def sync_node(self, n):
+        u = n.get("user") or {}
+        nid = u.get("id") or num_to_id(n.get("num"))
+        if not nid or nid == BROADCAST:
+            return
+        p = n.get("position") or {}
+        m = n.get("deviceMetrics") or {}
+        self.store.upsert_node(
+            nid, num=n.get("num"), long_name=u.get("longName"), short_name=u.get("shortName"),
+            hw_model=u.get("hwModel"), role=u.get("role"), last_heard=n.get("lastHeard"),
+            snr=n.get("snr"), hops=n.get("hopsAway"), lat=p.get("latitude"), lon=p.get("longitude"),
+            alt=p.get("altitude"), battery=m.get("batteryLevel"), chan_util=m.get("channelUtilization"),
+            air_util=m.get("airUtilTx"), via_mqtt=1 if n.get("viaMqtt") else None)
+
+    def read_channels(self, iface):
+        out = []
+        try:
+            for c in iface.localNode.channels or []:
+                if int(c.role) == 0:
+                    continue
+                primary = int(c.role) == 1
+                name = c.settings.name or ("Primary (default)" if primary else "Channel %d" % c.index)
+                out.append({"index": int(c.index), "name": name, "primary": primary})
+        except Exception:
+            traceback.print_exc()
+        return out or [{"index": 0, "name": "Primary (default)", "primary": True}]
+
+    # ---- connection loop ---------------------------------------------------
+    def run(self):
+        while True:
+            iface = None
+            try:
+                self.status = "connecting to %s" % self.target
+                if self.serial_port:
+                    iface = meshtastic.serial_interface.SerialInterface(self.serial_port)
+                else:
+                    iface = meshtastic.tcp_interface.TCPInterface(self.host)
+                self.iface = iface
+                info = iface.getMyNodeInfo() or {}
+                u = info.get("user") or {}
+                self.me = {"id": u.get("id"), "long": u.get("longName"),
+                           "short": u.get("shortName"), "num": info.get("num")}
+                self.channels = self.read_channels(iface)
+                for n in list((iface.nodes or {}).values()):
+                    self.sync_node(n)
+                self.connected = True
+                self.since = time.time()
+                self.status = "connected"
+                tick = 0
+                while self.connected:
+                    time.sleep(1)
+                    tick += 1
+                    if tick % 60 == 0:
+                        for n in list((iface.nodes or {}).values()):
+                            self.sync_node(n)
+                        iface.sendHeartbeat()
+            except Exception as exc:
+                self.status = "error: %s" % exc
+            finally:
+                self.connected = False
+                self.iface = None
+                try:
+                    if iface:
+                        iface.close()
+                except Exception:
+                    pass
+            time.sleep(15)
+
+    # ---- sending -----------------------------------------------------------
+    def send(self, text, to=BROADCAST, channel=0):
+        iface = self.iface
+        if not self.connected or iface is None:
+            raise RuntimeError("radio not connected")
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("empty message")
+        if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            raise ValueError("message too long (limit %d bytes)" % MAX_TEXT_BYTES)
+        to = to or BROADCAST
+        row = self.store.x(
+            "INSERT INTO messages(ts,direction,from_id,from_name,to_id,channel,text,status)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (time.time(), "out", self.me.get("id"), self.me.get("long"), to, int(channel), text, "sending"))
+        try:
+            pkt = iface.sendText(text, destinationId=to, wantAck=True, channelIndex=int(channel))
+        except Exception as exc:
+            self.store.x("UPDATE messages SET status=? WHERE id=?", ("failed: %s" % exc, row))
+            raise
+        self.store.x("UPDATE messages SET packet_id=? WHERE id=?", (pkt.id, row))
+        self.store.x("UPDATE messages SET status='sent' WHERE id=? AND status='sending'", (row,))
+        return row
+
+
+# ---- local web server ------------------------------------------------------
+class App:
+    def __init__(self, store, radio, bind, port, home=None):
+        self.store, self.radio, self.bind, self.port, self.home = store, radio, bind, port, home
+        self.allowed_hosts = {"127.0.0.1", "localhost", bind}
+
+
+def make_handler(app):
+    store, radio = app.store, app.radio
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "MeshConsole/1.0"
+
+        def log_message(self, *args):
+            pass
+
+        def allowed(self):
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+            if host not in app.allowed_hosts:
+                return False
+            origin = self.headers.get("Origin")
+            if origin and (urlparse(origin).hostname or "") not in app.allowed_hosts:
+                return False
+            return True
+
+        def send_body(self, body, ctype, code=200, extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, obj, code=200):
+            self.send_body(json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8", code)
+
+        def send_csv(self, name, rows):
+            buf = io.StringIO()
+            if rows:
+                w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+                w.writeheader()
+                w.writerows(rows)
+            self.send_body(buf.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8",
+                           extra={"Content-Disposition": 'attachment; filename="%s"' % name})
+
+        def do_GET(self):
+            if not self.allowed():
+                return self.send_json({"error": "forbidden"}, 403)
+            url = urlparse(self.path)
+            qs = parse_qs(url.query)
+
+            def arg(name, default=0):
+                try:
+                    return int(qs.get(name, [default])[0])
+                except ValueError:
+                    return default
+
+            path = url.path
+            if path in ("/", "/index.html"):
+                with open(os.path.join(HERE, "index.html"), "rb") as fh:
+                    return self.send_body(fh.read(), "text/html; charset=utf-8")
+            if path == "/skin.jpg":
+                skin = os.path.join(HERE, "skin.jpg")
+                if os.path.exists(skin):
+                    with open(skin, "rb") as fh:
+                        return self.send_body(fh.read(), "image/jpeg")
+                return self.send_json({"error": "not found"}, 404)
+            if path == "/api/state":
+                counts = store.q("SELECT (SELECT COUNT(*) FROM nodes) AS nodes,"
+                                 " (SELECT COUNT(*) FROM messages) AS messages,"
+                                 " (SELECT COUNT(*) FROM packets) AS packets")[0]
+                return self.send_json({
+                    "connected": radio.connected, "status": radio.status, "target": radio.target,
+                    "me": radio.me, "channels": radio.channels, "since": radio.since,
+                    "last_rx": radio.last_rx, "counts": counts, "home": app.home,
+                    "max_bytes": MAX_TEXT_BYTES, "now": time.time()})
+            if path == "/api/nodes":
+                return self.send_json(store.q(
+                    "SELECT * FROM nodes ORDER BY COALESCE(last_heard,0) DESC, long_name"))
+            if path == "/api/messages":
+                after = arg("after", -1)
+                if after >= 0:
+                    rows = store.q("SELECT * FROM messages WHERE id>? ORDER BY id LIMIT 500", (after,))
+                else:
+                    rows = store.q("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT ?)"
+                                   " ORDER BY id", (min(max(arg("last", 300), 1), 2000),))
+                updates = store.q("SELECT id, status FROM messages WHERE direction='out'"
+                                  " ORDER BY id DESC LIMIT 30")
+                return self.send_json({"messages": rows, "updates": updates})
+            if path == "/api/packets":
+                return self.send_json(store.q(
+                    "SELECT p.*, n.long_name AS from_name FROM packets p"
+                    " LEFT JOIN nodes n ON n.node_id=p.from_id ORDER BY p.id DESC LIMIT ?",
+                    (min(max(arg("limit", 200), 1), 2000),)))
+            if path == "/export/messages.csv":
+                return self.send_csv("mesh-messages.csv", store.q(
+                    "SELECT datetime(ts,'unixepoch','localtime') AS time, direction, from_id, from_name,"
+                    " to_id, channel, text, snr, rssi, hops, status FROM messages ORDER BY id"))
+            if path == "/export/nodes.csv":
+                return self.send_csv("mesh-nodes.csv", store.q(
+                    "SELECT node_id, long_name, short_name, hw_model, role,"
+                    " datetime(first_seen,'unixepoch','localtime') AS first_seen,"
+                    " datetime(last_heard,'unixepoch','localtime') AS last_heard,"
+                    " snr, hops, lat, lon, alt, battery, chan_util, air_util, packets"
+                    " FROM nodes ORDER BY COALESCE(last_heard,0) DESC"))
+            if path == "/export/packets.csv":
+                return self.send_csv("mesh-packets.csv", store.q(
+                    "SELECT datetime(ts,'unixepoch','localtime') AS time, from_id, to_id, portnum,"
+                    " channel, snr, rssi, hops, summary FROM packets ORDER BY id"))
+            return self.send_json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if not self.allowed():
+                return self.send_json({"error": "forbidden"}, 403)
+            if urlparse(self.path).path != "/api/send":
+                return self.send_json({"error": "not found"}, 404)
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self.send_json({"error": "send JSON"}, 415)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length <= 0 or length > 4096:
+                    raise ValueError("bad request size")
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                row = radio.send(data.get("text"), data.get("to") or BROADCAST, int(data.get("channel") or 0))
+                return self.send_json({"ok": True, "id": row})
+            except (ValueError, RuntimeError) as exc:
+                return self.send_json({"ok": False, "error": str(exc)}, 400)
+            except Exception as exc:
+                traceback.print_exc()
+                return self.send_json({"ok": False, "error": str(exc)}, 500)
+
+    return Handler
+
+
+def load_config():
+    path = os.path.join(HERE, "config.json")
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    return {}
+
+
+def main():
+    cfg = load_config()
+    ap = argparse.ArgumentParser(description="Mesh Console")
+    ap.add_argument("--host", default=cfg.get("radio_host", "192.168.0.8"), help="radio IP or hostname")
+    ap.add_argument("--serial", default=cfg.get("radio_serial"), help="use a serial port instead, e.g. COM9")
+    ap.add_argument("--listen", default=cfg.get("listen", "127.0.0.1"), help="address the web page binds to")
+    ap.add_argument("--port", type=int, default=int(cfg.get("port", 8791)), help="web page port")
+    ap.add_argument("--db", default=cfg.get("db", os.path.join(HERE, "mesh.db")))
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+
+    store = Store(args.db)
+    radio = Radio(store, host=args.host, serial_port=args.serial)
+    threading.Thread(target=radio.run, name="radio", daemon=True).start()
+
+    app = App(store, radio, args.listen, args.port, home=cfg.get("home"))
+    server = ThreadingHTTPServer((args.listen, args.port), make_handler(app))
+    server.daemon_threads = True
+    url = "http://%s:%d/" % ("127.0.0.1" if args.listen in ("0.0.0.0", "") else args.listen, args.port)
+    print("Mesh Console on %s  (radio: %s, log: %s)" % (url, radio.target, args.db), flush=True)
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

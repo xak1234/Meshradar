@@ -1,0 +1,11 @@
+# local settings and runtime data
+config.json
+mesh.db
+mesh.db-*
+*.log
+watchdog.state.json
+__pycache__/
+*.pyc
+
+# flash backups made by firmware/heltec-v3/flash.ps1
+firmware/**/backup-*.bin

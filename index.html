@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesh Console</title>
+<style>
+  :root {
+    --case: #e0ae12; --case-hi: #f2c93a; --case-lo: #a97f06; --ink: #1b1a14;
+    --glass: #0b0f0c; --vfd: #7df9d8; --vfd-dim: #2a5a4e; --vfd-ghost: #12241f;
+    --amber: #ffc857; --red: #f0412b; --bone: #efe6cf;
+    --label: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+    --mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.4 var(--label); color: var(--ink); padding: 12px;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px),
+      linear-gradient(160deg, var(--case-hi) 0%, var(--case) 38%, #c99a0c 100%);
+    display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px;
+  }
+  /* engraved lettering on the yellow case */
+  .eng { font-stretch: 80%; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; font-size: 11px; color: var(--ink); }
+  .screw { width: 13px; height: 13px; border-radius: 50%; flex: none;
+           background: radial-gradient(circle at 35% 30%, #d8d2bd, #6c6756 70%); box-shadow: 0 1px 1px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.35); position: relative; }
+  .screw::after { content: ""; position: absolute; left: 2px; right: 2px; top: 5.5px; height: 2px; background: rgba(0,0,0,.6); transform: rotate(38deg); }
+
+  /* ---------- top strip ---------- */
+  .strip { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .plate { display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--bone); padding: 7px 16px 7px 10px; border-radius: 4px;
+           box-shadow: 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 1px #000; }
+  .plate svg { width: 30px; height: 30px; flex: none; }
+  .plate h1 { margin: 0; font-size: 19px; font-stretch: 78%; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; line-height: 1.1; }
+  .plate p { margin: 0; font-size: 11px; letter-spacing: .08em; color: #b9b29c; font-family: var(--mono); }
+  .lamps { display: flex; gap: 16px; }
+  .lamp { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .lamp i { width: 18px; height: 18px; border-radius: 50%; background: #2a2a22; border: 2px solid #111;
+            box-shadow: 0 1px 0 rgba(255,255,255,.4), inset 0 2px 3px rgba(0,0,0,.7); }
+  .lamp.on i { background: radial-gradient(circle at 40% 35%, #eafff8, var(--vfd) 45%, #1f8f73); box-shadow: 0 0 12px 3px rgba(125,249,216,.75), 0 1px 0 rgba(255,255,255,.4); }
+  .lamp.red.on i { background: radial-gradient(circle at 40% 35%, #ffe3dc, var(--red) 45%, #8a1a0c); box-shadow: 0 0 12px 3px rgba(240,65,43,.8), 0 1px 0 rgba(255,255,255,.4); }
+  .lamp.blink i { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .grow { flex: 1; }
+  .links { display: flex; gap: 8px; align-items: center; }
+  .links a { font: 600 11px var(--label); font-stretch: 80%; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); text-decoration: none;
+             padding: 5px 9px; border: 2px solid var(--ink); border-radius: 3px; }
+  .links a:hover { background: var(--ink); color: var(--case-hi); }
+
+  /* ---------- black glass windows ---------- */
+  .glass { background: var(--glass); border-radius: 6px; position: relative; overflow: hidden; min-height: 0;
+           box-shadow: 0 1px 0 rgba(255,255,255,.45), 0 0 0 2px #050604, inset 0 10px 30px rgba(0,0,0,.9); color: var(--vfd); font-family: var(--mono); }
+  .glass::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                  background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px), radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.05), transparent 60%); }
+  .glow { text-shadow: 0 0 7px rgba(125,249,216,.55); }
+  .scroll { overflow: auto; min-height: 0; scrollbar-color: var(--vfd-dim) transparent; }
+  .fill { height: 100%; }
+
+  /* ---------- middle deck: dial, display, meter ---------- */
+  .deck { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr) minmax(230px, 290px); gap: 12px; min-height: 0; }
+  .bay { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; }
+  .dial { position: relative; width: min(100%, 250px, 32vh); aspect-ratio: 1; flex: none; touch-action: none; cursor: grab; border-radius: 50%; outline-offset: 4px; }
+  .dial:active { cursor: grabbing; }
+  .dial:focus-visible { outline: 3px solid var(--ink); }
+  .dial svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tick { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+  .tick.ch { stroke-width: 4; }
+  .minor { stroke: rgba(27,26,20,.42); stroke-width: 1; }
+  .tick.sel { stroke: var(--bone); stroke-width: 5; }
+  .tick.new { stroke: var(--red); stroke-width: 5; }
+  .knob { position: absolute; inset: 19%; border-radius: 50%; transition: transform .14s ease-out;
+          background: repeating-conic-gradient(#15150f 0 3deg, #34342b 3deg 6deg);
+          box-shadow: 0 10px 18px rgba(0,0,0,.45), 0 2px 0 rgba(255,255,255,.25), inset 0 0 0 3px #0a0a07; }
+  .knob::before { content: ""; position: absolute; inset: 13%; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #4a4a3f, #1a1a14 65%); box-shadow: inset 0 2px 3px rgba(255,255,255,.12); }
+  .knob::after { content: ""; position: absolute; left: calc(50% - 3px); top: 4%; width: 6px; height: 27%; border-radius: 3px; background: var(--bone); box-shadow: 0 0 6px rgba(239,230,207,.6); }
+  .tuned { width: 100%; padding: 8px 10px; text-align: center; }
+  .tuned b { display: block; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tuned span { font-size: 11px; color: #58c9ad; }
+  .keys { display: flex; gap: 8px; width: 100%; }
+  .key { flex: 1; font: 700 12px var(--label); font-stretch: 80%; letter-spacing: .08em; text-transform: uppercase; color: var(--bone); background: linear-gradient(#34342c, #1b1b15);
+         border: 0; border-radius: 4px; padding: 8px 6px; cursor: pointer; box-shadow: 0 3px 0 #0a0a07, 0 4px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.14); }
+  .key:active, .key.on { transform: translateY(2px); box-shadow: 0 1px 0 #0a0a07, inset 0 1px 0 rgba(255,255,255,.14); }
+  .key.on { color: var(--vfd); }
+  .key:focus-visible, .links a:focus-visible, .tx:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  .display { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .dhead { display: flex; gap: 12px; align-items: baseline; padding: 9px 14px 7px; border-bottom: 1px solid var(--vfd-ghost); font-size: 12px; color: #58c9ad; flex-wrap: wrap; }
+  .dhead b { color: var(--vfd); font-size: 14px; font-weight: 600; }
+  .dhead .wait { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font: 600 11px var(--mono); color: var(--glass); background: var(--red); border: 0; border-radius: 3px; padding: 2px 7px; cursor: pointer; }
+  #log { padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; font-size: 14px; }
+  .line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; }
+  .line time { color: #3f9c85; font-size: 12px; padding-top: 2px; }
+  .line .who { font-weight: 600; }
+  .line .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .line .meta { font-size: 11px; color: #3f9c85; }
+  .line.out .who, .line.out .txt { color: var(--amber); text-shadow: 0 0 7px rgba(255,200,87,.45); }
+  .line.out .meta.bad { color: var(--red); }
+  .idle { margin: auto; text-align: center; color: #3f9c85; max-width: 46ch; padding: 20px; }
+  .keyer { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--vfd-ghost); position: relative; z-index: 1; }
+  .keyer label { font-size: 12px; color: #58c9ad; white-space: nowrap; }
+  #text { flex: 1; min-width: 0; background: #071310; border: 1px solid var(--vfd-dim); border-radius: 3px; color: var(--vfd); font: 15px var(--mono); padding: 8px 10px; caret-color: var(--amber); }
+  #text::placeholder { color: #2f6b5d; }
+  #text:focus { outline: 2px solid var(--vfd); outline-offset: 1px; }
+  .tx { font: 700 14px var(--label); font-stretch: 80%; letter-spacing: .12em; text-transform: uppercase; color: #fff3ee; border: 0; border-radius: 5px; padding: 10px 20px; cursor: pointer;
+        background: linear-gradient(#ff5a44, #c22a16); box-shadow: 0 4px 0 #6f1408, 0 0 0 3px #0b0f0c, 0 0 0 5px var(--case); }
+  .tx:active { transform: translateY(3px); box-shadow: 0 1px 0 #6f1408, 0 0 0 3px #0b0f0c, 0 0 0 5px var(--case); }
+  .tx:disabled { filter: grayscale(.85) brightness(.6); cursor: not-allowed; }
+  #err { color: var(--red); font-size: 12px; padding: 0 14px 8px; position: relative; z-index: 1; }
+  #err:empty { display: none; }
+
+  .meter { width: 100%; background: var(--bone); border-radius: 6px; box-shadow: 0 1px 0 rgba(255,255,255,.5), 0 0 0 2px #050604, inset 0 4px 14px rgba(0,0,0,.28); padding: 6px 6px 2px; flex: none; }
+  .meter svg { display: block; width: 100%; height: auto; }
+  #needle { transition: transform .6s cubic-bezier(.3, 1.4, .5, 1); transform-origin: 100px 118px; }
+  .reads { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .read { padding: 6px 8px 5px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .read small { align-self: flex-start; font: 10px var(--mono); color: #58c9ad; position: relative; z-index: 1; }
+  .read.wide { grid-column: 1 / -1; }
+  .seg { display: flex; gap: 3px; height: 30px; filter: drop-shadow(0 0 4px rgba(125,249,216,.6)); }
+  .seg svg { height: 100%; width: auto; }
+  .seg .s { fill: var(--vfd-ghost); }
+  .seg .s.on { fill: var(--vfd); }
+  .hazard { height: 9px; width: 100%; border-radius: 2px; background: repeating-linear-gradient(-45deg, var(--ink) 0 9px, transparent 9px 18px); opacity: .85; flex: none; }
+
+  /* ---------- lower deck: station register / packet log ---------- */
+  .lower { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; }
+  .lbar { display: flex; align-items: center; gap: 10px; }
+  .lbar .key { flex: none; padding: 7px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--glass); text-align: left; font-weight: 400; font-size: 11px; color: #58c9ad; padding: 8px 10px 6px; border-bottom: 1px solid var(--vfd-dim); white-space: nowrap; }
+  td { padding: 6px 10px; border-bottom: 1px solid var(--vfd-ghost); vertical-align: middle; }
+  .r { text-align: right; white-space: nowrap; }
+  #nodes tbody tr { cursor: pointer; }
+  #nodes tbody tr:hover td { background: #0f1c18; }
+  #nodes tbody tr.sel td { background: #12302a; }
+  #nodes tbody tr.self { cursor: default; }
+  #nodes tbody tr.self td { color: var(--amber); }
+  td small { color: #3f9c85; font-size: 11px; }
+  td a { color: #58c9ad; }
+  .bar { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 8px; }
+  .bar i { width: 5px; height: 13px; background: var(--vfd-ghost); }
+  .bar i.on { background: var(--vfd); box-shadow: 0 0 5px rgba(125,249,216,.7); }
+  .bar.low i.on { background: var(--red); box-shadow: 0 0 5px rgba(240,65,43,.7); }
+  .dhead .mode { display: flex; gap: 6px; }
+  .dhead .mode .key { padding: 4px 11px; font-size: 11px; flex: none; }
+  .radar { position: relative; min-height: 0; overflow: hidden; }
+  .radar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: .5;
+           filter: invert(1) grayscale(1) contrast(1.25) brightness(.62) sepia(1) hue-rotate(52deg) saturate(3); }
+  .tiles img { position: absolute; max-width: none; }
+  .tiles.off { display: none; }
+  .rtools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; z-index: 2; }
+  .rtools .key { padding: 4px 10px; font-size: 11px; flex: none; }
+  .rlegend { position: absolute; left: 12px; bottom: 10px; z-index: 2; font-size: 11px; line-height: 1.55; color: #58c9ad;
+             max-width: 58%; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+  .rattr { position: absolute; right: 8px; bottom: 6px; z-index: 2; font-size: 10px; color: #3f9c85; text-shadow: 0 0 3px #000; }
+  .rattr a { color: inherit; }
+  .rinfo { position: absolute; right: 10px; top: 10px; z-index: 3; width: 250px; background: rgba(3, 9, 4, .92);
+           border: 1px solid var(--vfd-dim); border-radius: 4px; padding: 10px 12px; font-size: 12px; }
+  .rinfo b { display: block; font-size: 14px; color: var(--vfd); margin: 0 18px 4px 0; overflow-wrap: anywhere; }
+  .rinfo dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 9px; }
+  .rinfo dt { color: #58c9ad; }
+  .rinfo dd { margin: 0; }
+  .rinfo .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rinfo .key { padding: 5px 10px; font-size: 11px; flex: none; }
+  .rinfo .x { position: absolute; right: 6px; top: 3px; background: none; border: 0; color: #58c9ad; cursor: pointer; font-size: 18px; line-height: 1; }
+  .skin .rlegend, .skin .rinfo dt, .skin .rinfo .x { color: #76c653; }
+  .skin .rattr { color: #58a53f; }
+  .hide { display: none !important; }
+  a.key { text-decoration: none; display: inline-block; }
+  #msgtable tbody tr { cursor: pointer; }
+  #msgtable tbody tr:hover td { background: rgba(125, 249, 216, .07); }
+  #msgtable tr.out td { color: var(--amber); }
+  @media (max-width: 980px) {
+    body { height: auto; min-height: 100%; grid-template-rows: auto auto auto; }
+    .deck { grid-template-columns: 1fr 1fr; }
+    .display { grid-column: 1 / -1; grid-row: 1; height: 60vh; }
+    .lower .glass { height: 55vh; }
+  }
+  @media (prefers-reduced-motion: reduce) { .knob, #needle { transition: none; } .lamp.blink i { animation: none; } }
+  /* ---------- FRANKEE skin: the artwork replaces the yellow case. Remove class="skin" from <body class="skin"> for the yellow set. ---------- */
+  body.skin {
+    --ink: #92fc62; --vfd: #92fc62; --vfd-dim: #2f6a22; --vfd-ghost: #12260f; --bone: #c9ffb0; --case: #0d2a10; --case-hi: #92fc62;
+    --glass: rgba(3, 9, 4, .76);
+    background: linear-gradient(rgba(2, 8, 3, .18), rgba(2, 8, 3, .5)), #050b06 url("/skin.jpg") center / cover no-repeat fixed;
+  }
+  .skin .eng { text-shadow: 0 1px 2px #000, 0 0 9px #000, 0 0 9px #000; }
+  .skin .glow { text-shadow: 0 0 7px rgba(146, 252, 98, .55); }
+  .skin .seg { filter: drop-shadow(0 0 4px rgba(146, 252, 98, .6)); }
+  .skin .glass { box-shadow: 0 0 0 1px #2f6a22, 0 0 22px rgba(0, 0, 0, .65), inset 0 10px 30px rgba(0, 0, 0, .5); backdrop-filter: blur(2.5px); }
+  .skin .plate { background: rgba(3, 9, 4, .8); color: var(--vfd); box-shadow: 0 0 0 1px #2f6a22; }
+  .skin .plate h1 { text-shadow: 0 0 9px rgba(146, 252, 98, .6); }
+  .skin .plate p, .skin .tuned span, .skin .dhead, .skin .keyer label, .skin .read small, .skin th, .skin td a { color: #76c653; }
+  .skin .plate svg > circle:first-child { fill: var(--vfd); }
+  .skin .line time, .skin .line .meta, .skin .idle, .skin td small { color: #58a53f; }
+  .skin .line.out .meta.bad { color: var(--red); }
+  .skin th { background: #06100a; }
+  .skin .chip { color: #030904; }
+  .skin #text { background: rgba(4, 14, 5, .85); }
+  .skin #text::placeholder { color: #3f8a2c; }
+  .skin #nodes tbody tr:hover td { background: rgba(146, 252, 98, .07); }
+  .skin #nodes tbody tr.sel td { background: rgba(146, 252, 98, .15); }
+  .skin .lamp i { background: #0c160c; border-color: #2f6a22; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .7); }
+  .skin .lamp:not(.red).on i { background: radial-gradient(circle at 40% 35%, #f0ffe8, var(--vfd) 45%, #2c8a14); box-shadow: 0 0 12px 3px rgba(146, 252, 98, .75); }
+  .skin .lamp.red.on i { box-shadow: 0 0 12px 3px rgba(240, 65, 43, .8); }
+  .skin .bar i.on { box-shadow: 0 0 5px rgba(146, 252, 98, .7); }
+  .skin .links a { background: rgba(3, 9, 4, .72); border-width: 1px; }
+  .skin .links a:hover { background: var(--ink); color: #041005; }
+  .skin .minor { stroke: rgba(146, 252, 98, .5); }
+  .skin .dial { background: radial-gradient(circle, rgba(3, 9, 4, .88) 58%, rgba(3, 9, 4, .6) 100%); box-shadow: 0 0 0 1px #2f6a22, 0 0 26px rgba(0, 0, 0, .7); }
+  .skin .knob { box-shadow: 0 10px 18px rgba(0, 0, 0, .6), 0 0 0 1px #2f6a22, inset 0 0 0 3px #050a05; }
+  .skin .knob::after { box-shadow: 0 0 8px rgba(146, 252, 98, .8); background: var(--vfd); }
+  .skin .key { background: linear-gradient(#1a2a18, #0a120a); box-shadow: 0 3px 0 #030603, 0 0 0 1px #2f6a22, inset 0 1px 0 rgba(146, 252, 98, .12); }
+  .skin .key:active, .skin .key.on { box-shadow: 0 1px 0 #030603, 0 0 0 1px var(--vfd), inset 0 1px 0 rgba(146, 252, 98, .12); }
+  .skin .meter { background: rgba(3, 9, 4, .84); box-shadow: 0 0 0 1px #2f6a22, 0 0 22px rgba(0, 0, 0, .65), inset 0 4px 14px rgba(0, 0, 0, .5); }
+  .skin #marc, .skin #mticks { stroke: var(--vfd); }
+  .skin #mnums, .skin .meter text { fill: var(--vfd); }
+  .skin .meter circle { fill: #12260f; stroke: var(--vfd); stroke-width: 1.5; }
+  .skin #needle line { stroke: var(--amber); }
+  .skin .hazard { background: repeating-linear-gradient(-45deg, var(--vfd) 0 9px, transparent 9px 18px); opacity: .45; }
+  .skin .screw { background: radial-gradient(circle at 35% 30%, #6f8f62, #142112 70%); }
+  .skin .tx { box-shadow: 0 4px 0 #6f1408, 0 0 0 3px #030904, 0 0 0 4px #2f6a22; }
+  .skin .tx:active { box-shadow: 0 1px 0 #6f1408, 0 0 0 3px #030904, 0 0 0 4px #2f6a22; }
+</style></head>
+<body class="skin">
+<div class="strip">
+  <span class="screw"></span>
+  <div class="plate">
+    <svg viewBox="-50 -50 100 100" aria-hidden="true"><circle r="48" fill="#e0ae12"/><circle r="9" fill="#1b1a14"/>
+      <g fill="#1b1a14"><path id="blade" d="M 14 -8.1 A 16.2 16.2 0 0 0 -14 -8.1 L -21.5 -37.2 A 43 43 0 0 1 21.5 -37.2 Z" transform="rotate(180)"/>
+      <use href="#blade" transform="rotate(120)"/><use href="#blade" transform="rotate(240)"/></g></svg>
+    <div><h1 id="call">Mesh Console</h1><p id="ident">emergency mesh set</p></div>
+  </div>
+  <div class="lamps">
+    <div class="lamp" id="lampLink"><i></i><span class="eng">Link</span></div>
+    <div class="lamp" id="lampRx"><i></i><span class="eng">Receive</span></div>
+    <div class="lamp red" id="lampTx"><i></i><span class="eng">Transmit</span></div>
+  </div>
+  <span class="grow"></span>
+  <span class="screw"></span>
+</div>
+
+<div class="deck">
+  <div class="bay">
+    <span class="eng">Station select</span>
+    <div class="dial" id="dial" tabindex="0" role="slider" aria-label="Station select" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+      <svg viewBox="-100 -100 200 200" id="scale" aria-hidden="true"></svg>
+      <div class="knob" id="knob"></div>
+    </div>
+    <div class="glass tuned"><b class="glow" id="tunedName">Public</b><span id="tunedSub">public channel</span></div>
+    <div class="keys"><button class="key" id="prev" type="button">&#9664; Down</button><button class="key" id="pub" type="button">Public</button><button class="key" id="next" type="button">Up &#9654;</button></div>
+  </div>
+
+  <div class="glass display">
+    <div class="dhead"><b class="glow" id="headName">Public</b><span id="headSub"></span><span class="wait" id="wait"></span>
+      <span class="mode"><button class="key on" id="modeTraffic" type="button">Traffic</button><button class="key" id="modeRadar" type="button">Radar</button></span></div>
+    <div class="scroll" id="logwrap"><div id="log"></div></div>
+    <div class="radar hide" id="radar">
+      <div class="tiles" id="tiles"></div>
+      <canvas id="rcv" aria-label="Radar view of stations around your home position"></canvas>
+      <div class="rtools"><button class="key" id="zin" type="button" title="Zoom in">+</button><button class="key" id="zout" type="button" title="Zoom out">&minus;</button><button class="key" id="zauto" type="button" title="Fit every station that shares a position">Fit</button><button class="key" id="zmap" type="button" title="Show or hide the street map">Map</button><button class="key" id="zsweep" type="button" title="Start or stop the sweep">Sweep</button></div>
+      <div class="rinfo hide" id="rinfo"></div>
+      <div class="rlegend" id="rlegend"></div>
+      <div class="rattr">&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+    </div>
+    <form class="keyer" id="form" autocomplete="off">
+      <label for="text" id="toLabel">To everyone</label>
+      <input type="text" id="text" placeholder="Type a message" maxlength="400">
+      <div class="seg" id="segBytes" title="Bytes used of 200"></div>
+      <button class="tx" id="send" type="submit">Transmit</button>
+    </form>
+    <div id="err" role="alert"></div>
+  </div>
+
+  <div class="bay">
+    <span class="eng">Signal to noise</span>
+    <div class="meter">
+      <svg viewBox="0 0 200 130" aria-hidden="true">
+        <path id="mred" fill="none" stroke="#f0412b" stroke-width="7"/>
+        <path id="marc" fill="none" stroke="#1b1a14" stroke-width="2.5"/>
+        <g id="mticks" stroke="#1b1a14" stroke-width="2"></g>
+        <g id="mnums" font-family="Bahnschrift, Arial Narrow, sans-serif" font-size="11" font-weight="600" fill="#1b1a14" text-anchor="middle"></g>
+        <text x="16" y="124" text-anchor="start" font-family="Bahnschrift, Arial Narrow, sans-serif" font-size="10" letter-spacing="1.5" fill="#5a5644">dB</text>
+        <g id="needle"><line x1="100" y1="118" x2="100" y2="32" stroke="#c22a16" stroke-width="2.2" stroke-linecap="round"/></g>
+        <circle cx="100" cy="118" r="8" fill="#1b1a14"/>
+      </svg>
+    </div>
+    <div class="reads">
+      <div class="glass read"><small>signal, dB</small><div class="seg" id="segSnr"></div></div>
+      <div class="glass read"><small>hops away</small><div class="seg" id="segHops"></div></div>
+      <div class="glass read"><small>stations heard</small><div class="seg" id="segNodes"></div></div>
+      <div class="glass read"><small>channel use, %</small><div class="seg" id="segUtil"></div></div>
+      <div class="glass read wide"><small>local time</small><div class="seg" id="segClock"></div></div>
+    </div>
+    <div class="hazard"></div>
+  </div>
+</div>
+
+<div class="lower">
+  <div class="lbar">
+    <span class="screw"></span>
+    <button class="key on" id="showNodes" type="button">Station register</button>
+    <button class="key" id="showMsgs" type="button">Message log</button>
+    <button class="key" id="showPkts" type="button">Packet log</button>
+    <span class="eng" id="counts"></span>
+    <span class="grow"></span>
+    <span class="eng" id="linkText"></span>
+    <a class="key dl" id="dl" href="/export/nodes.csv" download="mesh-stations.csv">Download CSV</a>
+    <span class="screw"></span>
+  </div>
+  <div class="glass" id="nodewrap"><div class="scroll fill">
+    <table id="nodes"><thead><tr><th>Station</th><th>Hardware</th><th class="r">Hops</th><th>Signal</th><th class="r">Last heard</th><th class="r">Packets</th><th>Position</th></tr></thead><tbody></tbody></table>
+  </div></div>
+  <div class="glass hide" id="pktwrap"><div class="scroll fill">
+    <table id="packets"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Type</th><th class="r">Hops</th><th class="r">SNR</th><th class="r">RSSI</th><th>Detail</th></tr></thead><tbody></tbody></table>
+  </div></div>
+  <div class="glass hide" id="msgwrap"><div class="scroll fill">
+    <table id="msgtable"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Message</th><th class="r">Hops</th><th class="r">SNR</th><th>Status</th></tr></thead><tbody></tbody></table>
+  </div></div>
+</div>
+
+<script>
+"use strict";
+const S = { msgs: [], nodes: [], names: {}, lastId: -1, conv: "ch:0", lower: "nodes", unread: {}, state: null, tick: 0,
+            maxBytes: 200, stations: [], lastPackets: null, booted: false };
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const enc = new TextEncoder();
+const SWEEP = 135;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
+function svg(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+async function getJSON(url) { const r = await fetch(url, { cache: "no-store" }); return r.json(); }
+const pad = n => String(n).padStart(2, "0");
+const has = v => v !== null && v !== undefined;
+function fmtTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), t = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + t;
+}
+function ago(ts) {
+  if (!ts) return "never";
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  return s < 60 ? s + " s ago" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+}
+function km(a, b) {
+  const R = 6371, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const nameOf = id => id === "^all" ? "everyone" : (S.names[id] || id || "?");
+const convKey = m => m.to_id === "^all" ? "ch:" + (m.channel || 0) : (m.direction === "in" ? m.from_id : m.to_id);
+const myId = () => S.state && S.state.me ? S.state.me.id : null;
+const nodeById = id => S.nodes.find(n => n.node_id === id);
+
+/* ---- seven-segment readouts ---- */
+const SEGMAP = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgecd", "7": "abc", "8": "abcdefg", "9": "abfgcd", "-": "g", " ": "" };
+const SEGRECT = { a: [2.6, 1, 6.8, 1.9], b: [9.6, 2.3, 1.9, 6.9], c: [9.6, 10.8, 1.9, 6.9], d: [2.6, 17.1, 6.8, 1.9], e: [.5, 10.8, 1.9, 6.9], f: [.5, 2.3, 1.9, 6.9], g: [2.6, 9.05, 6.8, 1.9] };
+function sevenSeg(host, text) {
+  if (host.dataset.v === text) return;
+  host.dataset.v = text; host.textContent = "";
+  for (const ch of text) {
+    if (ch === "." || ch === ":") {
+      const s = svg("svg", { viewBox: "0 0 4 20" });
+      if (ch === ".") s.append(svg("circle", { cx: 2, cy: 18, r: 1.2, class: "s on" }));
+      else s.append(svg("circle", { cx: 2, cy: 6.5, r: 1.2, class: "s on" }), svg("circle", { cx: 2, cy: 14, r: 1.2, class: "s on" }));
+      host.append(s); continue;
+    }
+    const lit = SEGMAP[ch] === undefined ? "" : SEGMAP[ch];
+    const s = svg("svg", { viewBox: "0 0 12 20" }), g = svg("g", { transform: "skewX(-5) translate(1.2 0)" });
+    for (const k in SEGRECT) { const r = SEGRECT[k]; g.append(svg("rect", { x: r[0], y: r[1], width: r[2], height: r[3], rx: .7, class: "s" + (lit.includes(k) ? " on" : "") })); }
+    s.append(g); host.append(s);
+  }
+}
+function fixed(v, width, digits) {
+  if (!has(v)) return (digits ? "-".repeat(width - digits - 1) + "." + "-".repeat(digits) : "-".repeat(width));
+  let s = digits ? Number(v).toFixed(digits) : String(Math.round(v));
+  return s.length > width ? s.slice(0, width) : s.padStart(width, " ");
+}
+
+/* ---- stations and the dial ---- */
+function buildStations() {
+  const list = [];
+  for (const c of ((S.state && S.state.channels) || [{ index: 0, primary: true }]))
+    list.push({ key: "ch:" + c.index, label: c.primary ? "Public" : c.name, sub: "public channel, anyone in range can read it", ch: true });
+  const others = S.nodes.filter(n => n.node_id !== myId()).sort((a, b) => (a.first_seen || 0) - (b.first_seen || 0));
+  for (const n of others) list.push({ key: n.node_id, label: n.long_name || n.node_id, sub: "direct to " + n.node_id + ", only this station can read it", ch: false });
+  for (const m of S.msgs) { const k = convKey(m); if (k && !list.some(s => s.key === k)) list.push({ key: k, label: nameOf(k), sub: "direct to " + k, ch: false }); }
+  S.stations = list;
+  if (!list.some(s => s.key === S.conv)) S.conv = list[0].key;
+}
+const stationIndex = () => Math.max(0, S.stations.findIndex(s => s.key === S.conv));
+const angleOf = i => S.stations.length < 2 ? 0 : -SWEEP + i * (2 * SWEEP / (S.stations.length - 1));
+function renderDial() {
+  const sc = $("scale"); sc.textContent = "";
+  for (let i = 0; i <= 54; i++) { const m = (-SWEEP + i * 5 - 90) * Math.PI / 180; sc.append(svg("line", { x1: 90 * Math.cos(m), y1: 90 * Math.sin(m), x2: (i % 9 === 0 ? 98 : 95) * Math.cos(m), y2: (i % 9 === 0 ? 98 : 95) * Math.sin(m), class: "minor" })); }
+  const idx = stationIndex();
+  S.stations.forEach((s, i) => {
+    const a = (angleOf(i) - 90) * Math.PI / 180, r1 = s.ch || i === idx ? 78 : 84, r2 = 98;
+    sc.append(svg("line", { x1: r1 * Math.cos(a), y1: r1 * Math.sin(a), x2: r2 * Math.cos(a), y2: r2 * Math.sin(a),
+      class: "tick" + (s.ch ? " ch" : "") + (i === idx ? " sel" : S.unread[s.key] ? " new" : "") }));
+  });
+  $("knob").style.transform = "rotate(" + angleOf(idx) + "deg)";
+  const st = S.stations[idx], d = $("dial");
+  d.setAttribute("aria-valuemax", S.stations.length - 1); d.setAttribute("aria-valuenow", idx); d.setAttribute("aria-valuetext", st.label);
+  $("tunedName").textContent = st.label; $("tunedSub").textContent = st.ch ? "public channel" : st.key;
+  $("headName").textContent = st.label; $("headSub").textContent = st.sub;
+  $("toLabel").textContent = st.ch ? "To everyone" : "To " + st.label;
+  $("pub").classList.toggle("on", S.conv === "ch:0");
+}
+function tune(key) {
+  if (!S.stations.some(s => s.key === key)) return;
+  S.conv = key; delete S.unread[key];
+  renderDial(); renderLog(true); renderNodes(); renderReadouts(); renderWaiting(); updateCount();
+}
+function step(n) { const i = Math.min(S.stations.length - 1, Math.max(0, stationIndex() + n)); tune(S.stations[i].key); }
+function dialFromPointer(ev) {
+  const r = $("dial").getBoundingClientRect();
+  let a = Math.atan2(ev.clientX - (r.left + r.width / 2), -(ev.clientY - (r.top + r.height / 2))) * 180 / Math.PI;
+  a = Math.max(-SWEEP, Math.min(SWEEP, a));
+  if (S.stations.length < 2) return;
+  const i = Math.round((a + SWEEP) / (2 * SWEEP / (S.stations.length - 1)));
+  if (S.stations[i] && S.stations[i].key !== S.conv) tune(S.stations[i].key);
+}
+(function wireDial() {
+  const d = $("dial"); let drag = false;
+  d.addEventListener("pointerdown", ev => { drag = true; d.setPointerCapture(ev.pointerId); dialFromPointer(ev); });
+  d.addEventListener("pointermove", ev => { if (drag) dialFromPointer(ev); });
+  d.addEventListener("pointerup", () => { drag = false; });
+  d.addEventListener("pointercancel", () => { drag = false; });
+  d.addEventListener("wheel", ev => { ev.preventDefault(); step(ev.deltaY > 0 ? 1 : -1); }, { passive: false });
+  d.addEventListener("keydown", ev => {
+    if (ev.key === "ArrowRight" || ev.key === "ArrowUp") { ev.preventDefault(); step(1); }
+    else if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") { ev.preventDefault(); step(-1); }
+    else if (ev.key === "Home") { ev.preventDefault(); tune(S.stations[0].key); }
+    else if (ev.key === "End") { ev.preventDefault(); tune(S.stations[S.stations.length - 1].key); }
+  });
+  $("prev").addEventListener("click", () => step(-1));
+  $("next").addEventListener("click", () => step(1));
+  $("pub").addEventListener("click", () => tune("ch:0"));
+})();
+
+/* ---- meter ---- */
+const snrAngle = v => (Math.max(-20, Math.min(10, v)) + 5) * 4;   // -20 dB = -60 deg, +10 dB = +60 deg
+(function drawMeter() {
+  const CX = 100, CY = 118, R = 92;
+  const pt = (v, r) => { const a = (snrAngle(v) - 90) * Math.PI / 180; return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; };
+  const arc = (v1, v2) => { const a = pt(v1, R), b = pt(v2, R); return "M " + a[0].toFixed(1) + " " + a[1].toFixed(1) + " A " + R + " " + R + " 0 0 1 " + b[0].toFixed(1) + " " + b[1].toFixed(1); };
+  $("mred").setAttribute("d", arc(-20, -10)); $("marc").setAttribute("d", arc(-10, 10));
+  for (let v = -20; v <= 10; v += 2.5) {
+    const big = v % 10 === 0, mid = v % 5 === 0, p1 = pt(v, big ? R - 12 : mid ? R - 8 : R - 5), p2 = pt(v, R);
+    $("mticks").append(svg("line", { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], "stroke-width": big ? 2.2 : 1.2 }));
+    if (big) { const p = pt(v, R - 25), t = svg("text", { x: p[0], y: p[1] + 4 }); t.textContent = (v > 0 ? "+" : "") + v; $("mnums").append(t); }
+  }
+})();function currentSignal() {
+  if (!S.conv.startsWith("ch:")) { const n = nodeById(S.conv); return n ? { snr: n.snr, hops: n.hops } : {}; }
+  const heard = S.nodes.filter(n => n.node_id !== myId() && has(n.snr) && n.last_heard).sort((a, b) => b.last_heard - a.last_heard)[0];
+  return heard ? { snr: heard.snr, hops: heard.hops } : {};
+}
+function renderReadouts() {
+  const sig = currentSignal();
+  $("needle").style.transform = "rotate(" + snrAngle(has(sig.snr) ? sig.snr : -20) + "deg)";
+  const snr = has(sig.snr) ? Number(sig.snr).toFixed(1).padStart(5, " ") : " --.-";
+  sevenSeg($("segSnr"), snr);
+  sevenSeg($("segHops"), fixed(sig.hops, 2));
+  sevenSeg($("segNodes"), fixed(S.nodes.filter(n => n.node_id !== myId()).length, 3));
+  const me = nodeById(myId());
+  sevenSeg($("segUtil"), fixed(me ? me.chan_util : null, 4, 1));
+}
+function renderClock() { const d = new Date(); sevenSeg($("segClock"), pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())); }
+
+/* ---- header, lamps ---- */
+function flash(id) { const l = $(id); l.classList.add("on"); clearTimeout(l._t); l._t = setTimeout(() => l.classList.remove("on"), 450); }
+function renderHeader() {
+  const st = S.state; if (!st) return;
+  if (st.me && st.me.id) { $("call").textContent = st.me.long || "Mesh Console"; $("ident").textContent = st.me.id + " · emergency mesh set"; }
+  const link = $("lampLink");
+  link.classList.toggle("on", true); link.classList.toggle("red", !st.connected); link.classList.toggle("blink", !st.connected);
+  $("linkText").textContent = st.connected ? "Radio " + st.target + " linked" : (/^error|lost/.test(st.status) ? "No link: radio at " + st.target + " not answering, retrying" : "No link: " + st.status);
+  $("counts").textContent = st.counts.messages + " messages, " + st.counts.packets + " packets logged";
+  if (S.lastPackets !== null && st.counts.packets > S.lastPackets) flash("lampRx");
+  S.lastPackets = st.counts.packets;
+  const waiting = S.msgs.some(m => m.direction === "out" && (m.status === "sending" || m.status === "sent") && Date.now() / 1000 - m.ts < 45);
+  $("lampTx").classList.toggle("on", waiting);
+  S.maxBytes = st.max_bytes || 200;
+  const total = Object.values(S.unread).reduce((a, b) => a + b, 0);
+  document.title = (total ? "(" + total + ") " : "") + "Mesh Console";
+}
+function renderWaiting() {
+  const box = $("wait"); box.textContent = "";
+  for (const k in S.unread) {
+    if (!S.unread[k]) continue;
+    const b = el("button", "chip", S.unread[k] + " new: " + (k.startsWith("ch:") ? "Public" : nameOf(k)));
+    b.type = "button"; b.addEventListener("click", () => tune(k)); box.append(b);
+  }
+}
+
+/* ---- message log ---- */
+function renderLog(forceBottom) {
+  const wrap = $("logwrap"), box = $("log");
+  const atBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 60;
+  box.textContent = "";
+  const list = S.msgs.filter(m => convKey(m) === S.conv);
+  if (!list.length) box.append(el("div", "idle", S.conv.startsWith("ch:")
+    ? "No traffic on this channel yet. Anything a station in range sends will print here."
+    : "No direct traffic with " + nameOf(S.conv) + " yet. Type below to send the first message."));
+  for (const m of list) {
+    const out = m.direction === "out", row = el("div", "line glow" + (out ? " out" : ""));
+    const t = el("time", "", fmtTime(m.ts)), body = el("div");
+    body.append(el("span", "who", (out ? "You" : (S.names[m.from_id] || m.from_name || m.from_id)) + "  "), el("span", "txt", m.text || ""));
+    const bits = [];
+    if (out) bits.push(m.status || "");
+    else {
+      if (has(m.hops)) bits.push(m.hops === 0 ? "direct" : m.hops + (m.hops > 1 ? " hops" : " hop"));
+      if (has(m.snr)) bits.push("signal " + Number(m.snr).toFixed(1) + " dB");
+      if (has(m.rssi)) bits.push("RSSI " + m.rssi);
+    }
+    if (bits.length) body.append(el("div", "meta" + (out && /^failed/.test(m.status || "") ? " bad" : ""), bits.join(", ")));
+    row.append(t, body); box.append(row);
+  }
+  if (atBottom || forceBottom) wrap.scrollTop = wrap.scrollHeight;
+}
+function updateCount() {
+  const n = enc.encode($("text").value.trim()).length;
+  sevenSeg($("segBytes"), fixed(Math.min(n, 999), 3));
+  $("send").disabled = !(S.state && S.state.connected) || n === 0 || n > S.maxBytes;
+  $("err").textContent = n > S.maxBytes ? "Too long: " + n + " of " + S.maxBytes + " bytes. Shorten it to transmit." : ($("err").dataset.keep || "");
+}
+
+/* ---- station register and packet log ---- */
+function signalBar(snr) {
+  const b = el("span", "bar" + (has(snr) && snr < -10 ? " low" : ""));
+  const lit = has(snr) ? Math.max(1, Math.min(5, Math.round((snr + 20) / 6))) : 0;
+  for (let i = 0; i < 5; i++) b.append(el("i", i < lit ? "on" : ""));
+  return b;
+}
+function renderNodes() {
+  const body = $("nodes").tBodies[0]; body.textContent = "";
+  const home = S.state && Array.isArray(S.state.home) ? S.state.home : null;
+  for (const n of S.nodes) {
+    const self = n.node_id === myId(), tr = el("tr", self ? "self" : (S.conv === n.node_id ? "sel" : ""));
+    const name = el("td"); name.append(el("div", "", (n.long_name || n.node_id) + (self ? " (this radio)" : "")), el("small", "", (n.short_name ? n.short_name + "  " : "") + n.node_id));
+    const sig = el("td"); sig.append(signalBar(n.snr), has(n.snr) ? Number(n.snr).toFixed(1) + " dB" : "no reading");
+    const pos = el("td");
+    if (has(n.lat) && has(n.lon)) {
+      const a = el("a", "", home ? fmtKm(km(home, [n.lat, n.lon])) + " " + compass(bearingDeg(home, [n.lat, n.lon])) + ", show on radar" : n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
+      a.href = "#"; a.title = "Show this station on the radar";
+      a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); setMode("radar"); showInfo(n.node_id); }); pos.append(a);
+    } else pos.append(el("small", "", "not shared"));
+    tr.append(name, el("td", "", (n.hw_model || "unknown").replace(/_/g, " ")), el("td", "r", has(n.hops) ? (n.hops === 0 ? "direct" : n.hops) : "–"),
+      sig, el("td", "r", self ? "–" : ago(n.last_heard)), el("td", "r", n.packets || 0), pos);
+    if (!self) tr.addEventListener("click", () => { tune(n.node_id); $("text").focus(); });
+    body.append(tr);
+  }
+}
+async function loadPackets() {
+  const rows = await getJSON("/api/packets?limit=300"), body = $("packets").tBodies[0]; body.textContent = "";
+  for (const p of rows) {
+    const tr = el("tr");
+    tr.append(el("td", "", fmtTime(p.ts)), el("td", "", p.from_name || nameOf(p.from_id)), el("td", "", nameOf(p.to_id)),
+      el("td", "", (p.portnum || "").replace(/_APP$/, "").replace(/_/g, " ").toLowerCase()), el("td", "r", has(p.hops) ? p.hops : "–"),
+      el("td", "r", has(p.snr) ? Number(p.snr).toFixed(1) : "–"), el("td", "r", has(p.rssi) ? p.rssi : "–"), el("td", "", p.summary || ""));
+    body.append(tr);
+  }
+}
+function renderMsgTable() {
+  if (S.lower !== "msgs") return;
+  const body = $("msgtable").tBodies[0]; body.textContent = "";
+  if (!S.msgs.length) { const tr = el("tr"), td = el("td", "", "No messages logged yet."); td.colSpan = 7; tr.append(td); body.append(tr); return; }
+  for (const m of S.msgs.slice().reverse()) {
+    const out = m.direction === "out", tr = el("tr", out ? "out" : "");
+    tr.append(el("td", "", fmtTime(m.ts)), el("td", "", out ? "You" : (S.names[m.from_id] || m.from_name || m.from_id)),
+      el("td", "", nameOf(m.to_id)), el("td", "", m.text || ""), el("td", "r", has(m.hops) ? m.hops : "\u2013"),
+      el("td", "r", has(m.snr) ? Number(m.snr).toFixed(1) : "\u2013"), el("td", "", out ? (m.status || "") : "received"));
+    tr.title = "Open this conversation on the dial";
+    tr.addEventListener("click", () => tune(convKey(m)));
+    body.append(tr);
+  }
+}
+const LOWER = {
+  nodes: { wrap: "nodewrap", btn: "showNodes", csv: "/export/nodes.csv", file: "mesh-stations.csv" },
+  msgs: { wrap: "msgwrap", btn: "showMsgs", csv: "/export/messages.csv", file: "mesh-messages.csv" },
+  packets: { wrap: "pktwrap", btn: "showPkts", csv: "/export/packets.csv", file: "mesh-packets.csv" }
+};
+function setLower(which) {
+  S.lower = which;
+  for (const k in LOWER) { $(LOWER[k].wrap).classList.toggle("hide", k !== which); $(LOWER[k].btn).classList.toggle("on", k === which); }
+  const dl = $("dl"); dl.href = LOWER[which].csv; dl.setAttribute("download", LOWER[which].file);
+  dl.title = "Save this list as a spreadsheet file";
+  if (which === "packets") loadPackets();
+  if (which === "msgs") renderMsgTable();
+}
+$("showNodes").addEventListener("click", () => setLower("nodes"));
+$("showMsgs").addEventListener("click", () => setLower("msgs"));
+$("showPkts").addEventListener("click", () => setLower("packets"));
+
+/* ---- radar ---- */
+const R = { on: false, range: null, auto: true, map: true, sweep: true, sel: null, blips: [], key: "", raf: 0, start: performance.now() };
+try { R.map = localStorage.getItem("mc.map") !== "0"; R.sweep = localStorage.getItem("mc.sweep") !== "0"; } catch (e) { }
+const RANGES = [1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 60, 80, 120, 200];
+const TILE = 256, reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const homePos = () => (S.state && Array.isArray(S.state.home) && S.state.home.length === 2) ? S.state.home : null;
+const wx = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
+const wy = (lat, z) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TILE * 2 ** z; };
+function bearingDeg(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r);
+  const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const compass = d => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(d / 45) % 8];
+const fmtKm = v => (v < 10 ? (Math.round(v * 10) / 10) : Math.round(v)) + " km";
+function hexA(c, a) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((c || "").trim());
+  return m ? "rgba(" + parseInt(m[1], 16) + "," + parseInt(m[2], 16) + "," + parseInt(m[3], 16) + "," + a + ")" : "rgba(125,249,216," + a + ")";
+}
+function placed() {
+  const h = homePos(); if (!h) return [];
+  return S.nodes.filter(n => n.node_id !== myId() && has(n.lat) && has(n.lon)).map(n => ({ n, d: km(h, [n.lat, n.lon]), b: bearingDeg(h, [n.lat, n.lon]) }));
+}
+function autoRange(list) { const far = list.reduce((m, q) => Math.max(m, q.d), 0) * 1.12; return RANGES.find(r => r >= far) || RANGES[RANGES.length - 1]; }
+function radarGeom() {
+  const box = $("radar"), w = box.clientWidth, h = box.clientHeight, home = homePos();
+  const radius = Math.max(40, Math.min(w, h) / 2 - 24);
+  const lat = home ? home[0] : 53.8, mpp = R.range * 1000 / radius;
+  const z = Math.max(2, Math.min(17, Math.log2(156543.03 * Math.cos(lat * Math.PI / 180) / mpp)));
+  return { w, h, cx: w / 2, cy: h / 2, radius, z, home };
+}
+const project = (g, lat, lon) => [g.cx + wx(lon, g.z) - wx(g.home[1], g.z), g.cy + wy(lat, g.z) - wy(g.home[0], g.z)];
+function buildTiles(g) {
+  const box = $("tiles"); box.textContent = ""; box.classList.toggle("off", !R.map);
+  $("zmap").classList.toggle("on", R.map);
+  if (!R.map || !g.home) return;
+  const iz = Math.floor(g.z), k = 2 ** (g.z - iz), n = 2 ** iz, ox = wx(g.home[1], iz), oy = wy(g.home[0], iz);
+  const x0 = Math.floor((ox - g.cx / k) / TILE), x1 = Math.floor((ox + (g.w - g.cx) / k) / TILE);
+  const y0 = Math.floor((oy - g.cy / k) / TILE), y1 = Math.floor((oy + (g.h - g.cy) / k) / TILE);
+  for (let tx = x0; tx <= x1; tx++) for (let ty = Math.max(0, y0); ty <= Math.min(n - 1, y1); ty++) {
+    const img = new Image(); img.alt = ""; img.decoding = "async";
+    img.src = "https://tile.openstreetmap.org/" + iz + "/" + (((tx % n) + n) % n) + "/" + ty + ".png";
+    img.style.left = (g.cx + (tx * TILE - ox) * k) + "px"; img.style.top = (g.cy + (ty * TILE - oy) * k) + "px";
+    img.style.width = img.style.height = (TILE * k + 0.6) + "px";
+    box.append(img);
+  }
+}
+function drawRadar(now) {
+  const cv = $("rcv"), list = placed();
+  if (R.auto || !R.range) R.range = autoRange(list);
+  const g = radarGeom(); if (!g.w || !g.h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(g.w * dpr) || cv.height !== Math.round(g.h * dpr)) { cv.width = Math.round(g.w * dpr); cv.height = Math.round(g.h * dpr); }
+  const key = [g.w, g.h, R.range, R.map, g.home ? g.home.join() : ""].join("|");
+  if (key !== R.key) { R.key = key; buildTiles(g); }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, g.w, g.h);
+  const css = getComputedStyle(document.body), C = css.getPropertyValue("--vfd").trim() || "#7df9d8", A = css.getPropertyValue("--amber").trim() || "#ffc857";
+  ctx.font = "11px " + (css.getPropertyValue("--mono") || "monospace"); ctx.textBaseline = "middle";
+  if (!g.home) {
+    ctx.fillStyle = C; ctx.textAlign = "center";
+    ctx.fillText("Set \"home\": [lat, lon] in config.json to centre the radar on you.", g.cx, g.cy); return;
+  }
+  ctx.save(); ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.beginPath(); ctx.rect(0, 0, g.w, g.h); ctx.arc(g.cx, g.cy, g.radius, 0, Math.PI * 2); ctx.fill("evenodd"); ctx.restore();
+  ctx.strokeStyle = C; ctx.fillStyle = C; ctx.textAlign = "left";
+  for (let i = 1; i <= 4; i++) {
+    ctx.globalAlpha = i === 4 ? .75 : .35; ctx.lineWidth = i === 4 ? 1.5 : 1;
+    ctx.beginPath(); ctx.arc(g.cx, g.cy, g.radius * i / 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = .8; ctx.fillText(fmtKm(R.range * i / 4), g.cx + 5, g.cy - g.radius * i / 4 + 8);
+  }
+  ctx.globalAlpha = .25; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.moveTo(g.cx - g.radius, g.cy); ctx.lineTo(g.cx + g.radius, g.cy); ctx.moveTo(g.cx, g.cy - g.radius); ctx.lineTo(g.cx, g.cy + g.radius); ctx.stroke();
+  ctx.globalAlpha = .65;
+  for (let d = 0; d < 360; d += 10) {
+    const a = (d - 90) * Math.PI / 180, r1 = g.radius - (d % 30 === 0 ? 9 : 4);
+    ctx.beginPath(); ctx.moveTo(g.cx + r1 * Math.cos(a), g.cy + r1 * Math.sin(a)); ctx.lineTo(g.cx + g.radius * Math.cos(a), g.cy + g.radius * Math.sin(a)); ctx.stroke();
+  }
+  ctx.globalAlpha = .95; ctx.textAlign = "center";
+  [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([s, d]) => { const a = (d - 90) * Math.PI / 180; ctx.fillText(s, g.cx + (g.radius + 12) * Math.cos(a), g.cy + (g.radius + 12) * Math.sin(a)); });
+  const sweep = R.sweep ? ((now - R.start) / 4000 * Math.PI * 2) % (Math.PI * 2) : null;
+  if (sweep !== null) {
+    const a = sweep - Math.PI / 2, tail = 0.9;
+    if (ctx.createConicGradient) {
+      const gr = ctx.createConicGradient(a - tail, g.cx, g.cy), f = tail / (Math.PI * 2);
+      gr.addColorStop(0, hexA(C, 0)); gr.addColorStop(f, hexA(C, .34)); gr.addColorStop(Math.min(1, f + .0005), hexA(C, 0)); gr.addColorStop(1, hexA(C, 0));
+      ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(g.cx, g.cy); ctx.arc(g.cx, g.cy, g.radius, a - tail, a); ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = C; ctx.globalAlpha = .95; ctx.lineWidth = 1.6; ctx.shadowColor = C; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.moveTo(g.cx, g.cy); ctx.lineTo(g.cx + g.radius * Math.cos(a), g.cy + g.radius * Math.sin(a)); ctx.stroke(); ctx.shadowBlur = 0;
+  }
+  ctx.globalAlpha = 1; ctx.fillStyle = A; ctx.strokeStyle = A; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(g.cx, g.cy, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(g.cx, g.cy, 8, 0, Math.PI * 2); ctx.stroke();
+  ctx.textAlign = "center"; ctx.fillText("you", g.cx, g.cy + 17);
+  $("rlegend").style.maxWidth = Math.max(170, g.cx - g.radius - 30) + "px";
+  R.blips = [];
+  const nowS = Date.now() / 1000, labels = [];
+  const freeAt = (x, y, w) => { const box = [x, y - 7, x + w, y + 7]; if (labels.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return false; labels.push(box); return true; };
+  for (const q of list) {
+    const xy = project(g, q.n.lat, q.n.lon), dx = xy[0] - g.cx, dy = xy[1] - g.cy, r = Math.hypot(dx, dy), off = r > g.radius;
+    const bx = off ? g.cx + dx / r * g.radius : xy[0], by = off ? g.cy + dy / r * g.radius : xy[1];
+    const ang = (Math.atan2(dx, -dy) + Math.PI * 2) % (Math.PI * 2);
+    // lit when the beam passes, then fades to nothing well before the next pass
+    const delta = sweep === null ? 0 : (sweep - ang + Math.PI * 2) % (Math.PI * 2);
+    const glow = sweep === null ? 1 : Math.pow(Math.max(0, 1 - delta / (Math.PI * 2 * 0.8)), 1.7);
+    const stale = !q.n.last_heard || nowS - q.n.last_heard > 3600, sel = R.sel === q.n.node_id || S.conv === q.n.node_id;
+    if (glow < 0.02 && !sel) continue;
+    ctx.globalAlpha = Math.max(sel ? .35 : 0, stale ? glow * .5 : glow); ctx.fillStyle = C; ctx.strokeStyle = C; ctx.shadowColor = C; ctx.shadowBlur = 14 * glow;
+    ctx.beginPath(); ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
+    if (off) { ctx.lineWidth = 1.5; ctx.stroke(); } else ctx.fill();
+    ctx.shadowBlur = 0;
+    if (sel) { ctx.globalAlpha = Math.max(.4, glow); ctx.strokeStyle = A; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.globalAlpha = sel ? Math.max(.5, glow) : (stale ? glow * .5 : glow); ctx.fillStyle = sel ? A : C;
+    const label = (q.n.short_name || q.n.long_name || q.n.node_id) + (off ? " " + fmtKm(q.d) : ""), lw = ctx.measureText(label).width;
+    const spots = [[bx + 9, by - 9], [bx + 9, by + 10], [bx - 9 - lw, by - 9], [bx - 9 - lw, by + 10]];
+    const spot = sel ? spots[0] : spots.find(s => freeAt(s[0], s[1], lw));
+    if (spot) { ctx.textAlign = "left"; ctx.fillText(label, spot[0], spot[1]); }
+    R.blips.push({ id: q.n.node_id, x: bx, y: by });
+  }
+  ctx.globalAlpha = 1;
+}
+function renderRadarLegend() {
+  const box = $("rlegend"); box.textContent = "";
+  const list = placed(), total = S.nodes.filter(n => n.node_id !== myId()).length;
+  if (R.auto || !R.range) R.range = autoRange(list);
+  const far = list.slice().sort((a, b) => b.d - a.d)[0];
+  box.append(el("div", "", "Range " + fmtKm(R.range) + (R.auto ? ", fitted" : "") + ". Rings every " + fmtKm(R.range / 4) + "."));
+  box.append(el("div", "", "On the scope: " + list.length + " of " + total + " stations. The others don't broadcast a position."));
+  if (far) box.append(el("div", "", "Furthest: " + (far.n.long_name || far.n.node_id) + ", " + fmtKm(far.d) + " " + compass(far.b) + "."));
+  box.append(el("div", "", "Centre is the home position in config.json, not GPS."));
+  $("zauto").classList.toggle("on", R.auto);
+}
+function radarLoop(t) { if (!R.on) { R.raf = 0; return; } drawRadar(t); R.raf = requestAnimationFrame(radarLoop); }
+function setMode(mode) {
+  R.on = mode === "radar";
+  $("radar").classList.toggle("hide", !R.on); $("logwrap").classList.toggle("hide", R.on);
+  $("modeRadar").classList.toggle("on", R.on); $("modeTraffic").classList.toggle("on", !R.on);
+  try { localStorage.setItem("mc.mode", R.on ? "radar" : "traffic"); } catch (e) { }
+  if (R.on) { R.key = ""; renderRadarLegend(); if (!R.raf) R.raf = requestAnimationFrame(radarLoop); }
+  else { hideInfo(); renderLog(true); }
+}
+function showInfo(id) {
+  const n = nodeById(id), h = homePos(); if (!n) { hideInfo(); return; }
+  R.sel = id; const box = $("rinfo"); box.textContent = ""; box.classList.remove("hide");
+  const x = el("button", "x", "\u00d7"); x.type = "button"; x.title = "Close"; x.addEventListener("click", hideInfo);
+  box.append(x, el("b", "", n.long_name || n.node_id));
+  const dl = el("dl"), add = (k, v) => dl.append(el("dt", "", k), el("dd", "", v));
+  add("ID", n.node_id);
+  if (h && has(n.lat) && has(n.lon)) {
+    add("Distance", fmtKm(km(h, [n.lat, n.lon])) + ", bearing " + Math.round(bearingDeg(h, [n.lat, n.lon])) + "\u00b0 " + compass(bearingDeg(h, [n.lat, n.lon])));
+    add("Position", n.lat.toFixed(4) + ", " + n.lon.toFixed(4));
+  } else add("Position", "not shared");
+  add("Hops", has(n.hops) ? (n.hops === 0 ? "direct" : String(n.hops)) : "unknown");
+  add("Signal", has(n.snr) ? Number(n.snr).toFixed(1) + " dB" : "no reading");
+  add("Heard", ago(n.last_heard));
+  add("Hardware", (n.hw_model || "unknown").replace(/_/g, " "));
+  box.append(dl);
+  const row = el("div", "row"), talk = el("button", "key", "Message");
+  talk.type = "button"; talk.addEventListener("click", () => { tune(id); setMode("traffic"); $("text").focus(); });
+  row.append(talk);
+  if (has(n.lat) && has(n.lon)) {
+    const a = el("a", "key", "Open map"); a.target = "_blank"; a.rel = "noopener";
+    a.href = "https://www.openstreetmap.org/?mlat=" + n.lat + "&mlon=" + n.lon + "#map=13/" + n.lat + "/" + n.lon; row.append(a);
+  }
+  box.append(row);
+}
+function hideInfo() { R.sel = null; $("rinfo").classList.add("hide"); }
+function zoom(dir) {
+  let i = RANGES.indexOf(R.range); if (i < 0) i = Math.max(0, RANGES.findIndex(r => r >= R.range));
+  R.auto = false; R.range = RANGES[Math.max(0, Math.min(RANGES.length - 1, i + dir))];
+  renderRadarLegend(); if (reduceMotion) drawRadar(performance.now());
+}
+(function wireRadar() {
+  const cv = $("rcv");
+  const hit = ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let best = null, bd = 16; for (const b of R.blips) { const d = Math.hypot(b.x - x, b.y - y); if (d < bd) { bd = d; best = b; } } return best; };
+  cv.addEventListener("click", ev => { const b = hit(ev); if (b) showInfo(b.id); else hideInfo(); });
+  cv.addEventListener("mousemove", ev => { cv.style.cursor = hit(ev) ? "pointer" : "default"; });
+  cv.addEventListener("wheel", ev => { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1 : -1); }, { passive: false });
+  $("zin").addEventListener("click", () => zoom(-1));
+  $("zout").addEventListener("click", () => zoom(1));
+  $("zauto").addEventListener("click", () => { R.auto = true; renderRadarLegend(); if (reduceMotion) drawRadar(performance.now()); });
+  $("zmap").addEventListener("click", () => { R.map = !R.map; try { localStorage.setItem("mc.map", R.map ? "1" : "0"); } catch (e) { } R.key = ""; if (reduceMotion) drawRadar(performance.now()); });
+  $("zsweep").classList.toggle("on", R.sweep);
+  $("zsweep").addEventListener("click", () => { R.sweep = !R.sweep; $("zsweep").classList.toggle("on", R.sweep); try { localStorage.setItem("mc.sweep", R.sweep ? "1" : "0"); } catch (e) { } });
+  $("modeTraffic").addEventListener("click", () => setMode("traffic"));
+  $("modeRadar").addEventListener("click", () => setMode("radar"));
+  window.addEventListener("resize", () => { R.key = ""; if (R.on && reduceMotion) drawRadar(performance.now()); });
+})();
+
+/* ---- polling ---- */
+async function poll() {
+  try {
+    S.state = await getJSON("/api/state");
+    const first = S.lastId < 0;
+    const data = await getJSON(first ? "/api/messages?last=500" : "/api/messages?after=" + S.lastId);
+    let changed = first;
+    for (const m of data.messages) {
+      S.msgs.push(m); S.lastId = Math.max(S.lastId, m.id); changed = true;
+      const k = convKey(m);
+      if (!first && m.direction === "in" && (k !== S.conv || document.hidden)) S.unread[k] = (S.unread[k] || 0) + 1;
+    }
+    if (first && S.lastId < 0) S.lastId = 0;
+    for (const u of data.updates) { const m = S.msgs.find(x => x.id === u.id); if (m && m.status !== u.status) { m.status = u.status; changed = true; } }
+    if (first || S.tick % 3 === 0 || changed) {
+      S.nodes = await getJSON("/api/nodes");
+      S.names = {}; for (const n of S.nodes) if (n.long_name) S.names[n.node_id] = n.long_name;
+      buildStations(); renderDial(); renderNodes(); renderReadouts();
+    }
+    renderHeader(); renderWaiting(); updateCount();
+    if (changed) { if (!R.on) renderLog(first); renderMsgTable(); }
+    if (R.on) { renderRadarLegend(); if (reduceMotion) drawRadar(performance.now()); if (R.sel) showInfo(R.sel); }
+    if (S.lower === "packets" && S.tick % 3 === 0) loadPackets();
+  } catch (e) {
+    const link = $("lampLink"); link.classList.add("on", "red", "blink");
+    $("linkText").textContent = "Console program is not running. Start run.cmd.";
+    $("send").disabled = true;
+  }
+  S.tick++;
+}
+$("text").addEventListener("input", () => { delete $("err").dataset.keep; updateCount(); });
+$("form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const text = $("text").value.trim(); if (!text) return;
+  const direct = !S.conv.startsWith("ch:");
+  $("send").disabled = true; delete $("err").dataset.keep; flash("lampTx");
+  try {
+    const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, to: direct ? S.conv : "^all", channel: direct ? 0 : Number(S.conv.slice(3)) }) });
+    const res = await r.json();
+    if (res.ok) { $("text").value = ""; await poll(); renderLog(true); }
+    else $("err").dataset.keep = "Not transmitted: " + (res.error || "unknown error");
+  } catch (e) { $("err").dataset.keep = "Not transmitted: the console program did not answer."; }
+  updateCount();
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { delete S.unread[S.conv]; renderWaiting(); renderHeader(); renderDial(); } });
+
+/* lamp test, then go live */
+for (const id of ["segSnr", "segHops", "segNodes", "segUtil", "segBytes"]) sevenSeg($(id), "888");
+sevenSeg($("segClock"), "88:88:88");
+["lampLink", "lampRx", "lampTx"].forEach(id => $(id).classList.add("on"));
+buildStations(); renderDial();
+setTimeout(async () => { ["lampRx", "lampTx"].forEach(id => $(id).classList.remove("on")); renderClock(); setInterval(renderClock, 1000); await poll(); setInterval(poll, 2000);
+  let m = "traffic"; try { m = localStorage.getItem("mc.mode") || "traffic"; } catch (e) { } if (m === "radar" || location.hash === "#radar") setMode("radar"); }, 700);
+</script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+# Meshradar
+
+A desktop console for a [Meshtastic](https://meshtastic.org) LoRa mesh radio, styled as an emergency
+radio set: a station-select dial, digital readouts, an analogue signal meter and a sweeping radar that
+plots every station that shares its position. It sends and receives messages and logs every message,
+station and packet to SQLite.
+
+It also contains the firmware and scripts used to turn a Heltec WiFi LoRa 32 V3 into a Meshtastic node
+that sits on your Wi-Fi, so the console can reach it without a USB cable.
+
+Built on Windows; the console itself is plain Python and runs anywhere the `meshtastic` library does.
+
+## What's in here
+
+| Path | What it is |
+|---|---|
+| `mesh_console.py` | Holds the one connection to the radio, logs to `mesh.db`, serves the page and a small JSON API on 127.0.0.1 |
+| `index.html` | The console UI (no build step, no external scripts) |
+| `skin.jpg` | Background artwork for the default green skin |
+| `run.cmd`, `start-hidden.ps1`, `hidden.vbs` | Start the console in the background and open the page |
+| `watchdog.ps1` | Optional health check for Task Scheduler, with alerts |
+| `firmware/heltec-v3/` | Stock Meshtastic 2.7.26 for the Heltec V3, a flash script and a setup script |
+
+## 1. Flash the radio (Heltec WiFi LoRa 32 V3)
+
+Fit the antenna before the radio ever transmits. Then, with the board on USB:
+
+```powershell
+pip install -r requirements.txt
+cd firmware\heltec-v3
+.\flash.ps1 -Port COM9
+```
+
+`flash.ps1` checks the files against the release checksums, backs up the whole 8 MB flash to
+`backup-<date>.bin`, erases, and writes the three images at the offsets from the release metadata.
+Find your port in Device Manager under *Ports* (Silicon Labs CP210x).
+
+Then set the region, transmit, a name, and Wi-Fi:
+
+```powershell
+python configure.py --port COM9 --region EU_868
+python configure.py --port COM9 --tx on --name "My Radio" --short MR
+python configure.py --port COM9 --wifi "MyNetwork"
+python configure.py --host <radio-ip> --show
+```
+
+Notes learned the hard way:
+
+- The Wi-Fi name is case-sensitive and must be a 2.4 GHz network. A wrong name shows up in the serial
+  log as `Reason: 201 - NO_AP_FOUND`.
+- Turning Wi-Fi on turns Bluetooth off on the ESP32, so the phone app then connects over the network.
+- Opening the serial port resets the board, so `meshtastic --set ...` can be lost if the radio reboots
+  before saving. `configure.py` keeps the connection open while it saves.
+- Setting the region from UNSET turns transmit back on, so `configure.py` writes the region on its own.
+- Leave the role as `CLIENT`. It already relays packets. `ROUTER` and `REPEATER` are for fixed, high,
+  well-placed sites and make a mesh worse when used anywhere else.
+
+The firmware is unmodified Meshtastic; see `firmware/heltec-v3/SOURCE.md` for the source and licence.
+
+## 2. Run the console
+
+```powershell
+copy config.example.json config.json   # then edit it
+run.cmd
+```
+
+`run.cmd` starts the console in the background if it isn't already running and opens
+http://127.0.0.1:8791/. Or run it directly: `python mesh_console.py` (add `--serial COM9` for USB).
+
+`config.json`:
+
+| Key | Meaning |
+|---|---|
+| `radio_host` | Radio IP on your network (Meshtastic API on TCP 4403) |
+| `radio_serial` | Serial port instead of Wi-Fi, e.g. `COM9` |
+| `listen`, `port` | Where the page is served. Keep `127.0.0.1` unless you want it on your LAN |
+| `home` | `[lat, lon]` for the radar centre and distances. Without it there is no radar |
+| `alert_script` | Optional script the watchdog calls as `& <script> -Text "..." -Source "..."` |
+| `python` | Optional path to the Python that has `meshtastic` installed |
+
+Only one program can hold the radio's API at a time. Close the console before using the Meshtastic CLI
+or phone app over Wi-Fi, or send through the console's API instead.
+
+### Using it
+
+- **Station select dial**: turn it (drag, mouse wheel, arrow keys) to move between the public channel and
+  a direct line to each station. Red ticks mark stations with unread messages.
+- **Traffic / Radar**: the middle panel switches between the message log and the radar. The radar sweeps
+  every 4 seconds over a dark street map; a station lights up as the beam passes and fades before the next
+  pass. Click a blip for distance, bearing, hops, signal and a Message button. Zoom with + / -, the wheel,
+  or Fit. Only stations that broadcast a position can be placed.
+- **Readouts**: signal to noise (needle and digits), hops, stations heard, channel use, clock and a byte
+  counter for the 200-byte message limit.
+- **Lower panel**: station register, message log, packet log, each downloadable as CSV.
+- Sent messages show *heard by mesh* when a relay repeats them, *delivered* when a direct message is
+  acknowledged, or the failure reason.
+
+To use the plain yellow case instead of the artwork, remove `class="skin"` from `<body>` in `index.html`.
+
+### API (local only)
+
+`GET /api/state`, `/api/nodes`, `/api/messages?after=<id>`, `/api/packets`;
+`POST /api/send` with `{"text": "...", "to": "^all" | "!nodeid", "channel": 0}`;
+CSV at `/export/messages.csv`, `/export/nodes.csv`, `/export/packets.csv`.
+Requests whose `Host` or `Origin` isn't local are refused.
+
+## 3. Optional: start at logon and watch it
+
+Create two tasks in Task Scheduler that run `wscript.exe "<folder>\hidden.vbs" "<folder>\<script>.ps1"`:
+
+- `start-hidden.ps1` **at logon**, to start the console with Windows.
+- `watchdog.ps1` **every 10 minutes**. It restarts the console if it has stopped, and treats the radio
+  as faulty if it isn't linked or has heard nothing for 90 minutes. A fault that lasts 25 minutes sends
+  one alert through `alert_script`, then one message when it recovers. `watchdog.ps1 -DryRun` logs what
+  it would send.
+
+## Licence
+
+GPL-3.0, the same as the Meshtastic firmware and Python library this builds on. See `LICENSE`.

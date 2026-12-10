@@ -1,0 +1,9 @@
+{
+  "radio_host": "192.168.0.8",
+  "radio_serial": null,
+  "listen": "127.0.0.1",
+  "port": 8791,
+  "home": null,
+  "alert_script": null,
+  "python": null
+}
