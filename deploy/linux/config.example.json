@@ -1,0 +1,9 @@
+{
+  "radio_host": "192.168.0.8",
+  "listen": "127.0.0.1",
+  "port": 8797,
+  "home": [53.8, -1.55],
+  "access_key": "choose-a-key",
+  "allowed_hosts": ["meshradar.example.lan"],
+  "alert_command": ["/opt/meshradar/alert.sh"]
+}

@@ -1,0 +1,11 @@
+# /etc/systemd/system/meshradar-watchdog.timer
+# sudo systemctl enable --now meshradar-watchdog.timer
+[Unit]
+Description=Run the Meshradar watchdog every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

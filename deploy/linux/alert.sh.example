@@ -1,0 +1,9 @@
+#!/bin/bash
+# Example alert_command for watchdog.py: config.json "alert_command": ["/opt/meshradar/alert.sh"]
+# The message arrives as $1. This one sends it to Telegram; swap in whatever you use.
+# Keep the token out of this file: put TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in /etc/meshradar/telegram.env (mode 600).
+set -u
+text="$1"
+. /etc/meshradar/telegram.env
+printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN" | \
+  curl -s -m 20 -K - -o /dev/null --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=[Meshradar] $text"

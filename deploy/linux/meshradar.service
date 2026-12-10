@@ -1,0 +1,17 @@
+# /etc/systemd/system/meshradar.service
+# Edit User and the paths, then: sudo systemctl daemon-reload && sudo systemctl enable --now meshradar
+[Unit]
+Description=Meshradar console for a Meshtastic radio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=meshradar
+WorkingDirectory=/opt/meshradar
+ExecStart=/opt/meshradar/.venv/bin/python mesh_console.py --no-browser --config /opt/meshradar/config.json
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

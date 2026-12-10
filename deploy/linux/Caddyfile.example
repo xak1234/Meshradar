@@ -1,0 +1,7 @@
+# Caddy site for the console. Use your own name; keep it off the public internet
+# (LAN, or a VPN such as Tailscale). Put the same name in config.json "allowed_hosts".
+meshradar.example.lan {
+	@notlocal not remote_ip 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 100.64.0.0/10 127.0.0.1
+	respond @notlocal "LAN only" 403
+	reverse_proxy 127.0.0.1:8797
+}

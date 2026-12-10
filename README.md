@@ -22,6 +22,7 @@ Built on Windows; the console itself is plain Python and runs anywhere the `mesh
 | `run.cmd`, `start-hidden.ps1`, `hidden.vbs` | Start the console in the background and open the page |
 | `watchdog.ps1`, `watchdog.py` | Optional health check with alerts (Windows Task Scheduler / Linux systemd or cron) |
 | `android/` | The Android app (a full-screen window onto the console), built by GitHub Actions |
+| `deploy/linux/` | systemd units, Caddy example, alert script example and setup steps for running it on a server |
 | `firmware/heltec-v3/` | Stock Meshtastic 2.7.26 for the Heltec V3, a flash script and a setup script |
 
 ## 1. Flash the radio (Heltec WiFi LoRa 32 V3)
@@ -140,8 +141,8 @@ meshradar.example.lan {
 with `"listen": "127.0.0.1"`, `"port": 8797`, an `access_key`, and the proxy's name in `allowed_hosts`.
 For use away from home, put that machine on a VPN such as Tailscale rather than opening it to the internet.
 
-On Linux, run it as a service (`mesh_console.py --no-browser --config /path/config.json`, `Restart=always`)
-and run `watchdog.py --config /path/config.json` from a 10-minute systemd timer or cron.
+On Linux, see `deploy/linux/`: systemd units for the console and the 10-minute watchdog, a Caddy example,
+an example alert script and step-by-step setup.
 
 To build the app yourself: `cd android && gradle assembleRelease` (Gradle 8.7, JDK 17, Android SDK 34).
 The workflow in `.github/workflows/android.yml` builds and signs it on `apk-v*` tags.

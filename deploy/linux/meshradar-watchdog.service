@@ -1,0 +1,9 @@
+# /etc/systemd/system/meshradar-watchdog.service (run by meshradar-watchdog.timer)
+[Unit]
+Description=Meshradar watchdog (radio link and mesh traffic check)
+
+[Service]
+Type=oneshot
+User=meshradar
+WorkingDirectory=/opt/meshradar
+ExecStart=/opt/meshradar/.venv/bin/python watchdog.py --config /opt/meshradar/config.json
