@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Radar scope: rings, sweep wedge, beam and two blips. Inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#5592FC62"
+        android:pathData="M54,54 L54,25 A29,29 0 0,1 79.1,39.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#92FC62"
+        android:strokeWidth="2.6"
+        android:pathData="M25,54 a29,29 0 1,0 58,0 a29,29 0 1,0 -58,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8092FC62"
+        android:strokeWidth="1.4"
+        android:pathData="M39,54 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0 M54,27 L54,81 M27,54 L81,54" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#92FC62"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L79.1,39.5" />
+    <path
+        android:fillColor="#92FC62"
+        android:pathData="M66.5,44.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M44,66 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path
+        android:fillColor="#FFC857"
+        android:pathData="M54,54 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+</vector>

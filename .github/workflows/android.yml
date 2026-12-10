@@ -1,0 +1,75 @@
+name: Android APK
+
+# Builds the Meshradar Android app. A tag like apk-v0.1.0 also publishes a GitHub release with the APK.
+# Signing uses the repo secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+# ANDROID_KEY_PASSWORD; without them the APK is signed with a throwaway debug key.
+# The address offered on first run comes from the repo variable MESHRADAR_URL.
+
+on:
+  push:
+    tags: ['apk-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/apk-v* ]]; then v="${GITHUB_REF_NAME#apk-v}"; else v="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSION_NAME=$v" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/meshradar.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/meshradar.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets; the APK will be debug-signed."
+          fi
+
+      - name: Build
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MESHRADAR_URL: ${{ vars.MESHRADAR_URL }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Check signature
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$apk" | head -3
+          cp "$apk" "Meshradar-${VERSION_NAME}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meshradar-${{ env.VERSION_NAME }}
+          path: Meshradar-*.apk
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/apk-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Meshradar-*.apk \
+            --title "Meshradar for Android $VERSION_NAME" \
+            --notes "Android app for the Meshradar console. Install the APK on your phone (allow installs from your browser or file manager when asked), then enter the console address and the access key from the console's config.json."

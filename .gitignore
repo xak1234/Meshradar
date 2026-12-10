@@ -9,3 +9,12 @@ __pycache__/
 
 # flash backups made by firmware/heltec-v3/flash.ps1
 firmware/**/backup-*.bin
+
+# Android build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+

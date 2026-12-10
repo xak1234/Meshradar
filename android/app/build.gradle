@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing comes from the environment (set by the GitHub Actions workflow from repo secrets).
+// Without it the release build is signed with the debug key, which is fine for a local test install.
+def ks = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'games.franks.meshradar'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'games.franks.meshradar'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
+        versionName System.getenv('VERSION_NAME') ?: '0.1.0-dev'
+        // Address offered on first run; the CI build takes it from the MESHRADAR_URL repo variable.
+        buildConfigField 'String', 'DEFAULT_URL', '"' + (System.getenv('MESHRADAR_URL') ?: 'http://192.168.0.10:8791/') + '"'
+    }
+
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
