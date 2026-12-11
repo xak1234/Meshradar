@@ -112,6 +112,23 @@ or phone app over Wi-Fi, or send through the console's API instead.
 
 To use the plain yellow case instead of the artwork, remove `class="skin"` from `<body>` in `index.html`.
 
+### Radio settings
+
+Open **Radio settings** on the console or in its Android app. The editor reads the attached
+node and shows the radio configuration, available channel slots, owner, fixed position,
+display preferences and module configuration supported by the radio. Use the group selector
+on a phone. Search filters the fields within the current group.
+
+**Save to radio** applies only your edited fields. The console reads the group again to check
+the result, including after a radio restart. If the radio disconnects or returns different
+values, the result explains what could be verified. Reload the group before editing a stale
+copy. Passwords, PINs and keys support keeping, replacing and clearing the saved value.
+An access key is required when editing through the LAN or reverse proxy.
+
+For isolated RF testing, **LoRa** includes **Hop limit** and **Duty-cycle override**.
+Enable the override only while connected to an RF-isolated 50 Ω dummy load. Switch it off
+and wait for the radio to confirm before reconnecting an antenna.
+
 ### API (local only)
 
 `GET /api/state`, `/api/nodes`, `/api/messages?after=<id>`, `/api/packets`;

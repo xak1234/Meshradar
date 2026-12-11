@@ -25,6 +25,7 @@ import meshtastic.tcp_interface
 from pubsub import pub
 
 from places import nearby_place, valid_position
+from radio_settings import SettingsEditor, SettingsError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_TEXT_BYTES = 200
@@ -68,7 +69,7 @@ input{width:100%;box-sizing:border-box;background:#030904;border:1px solid #2f6a
 input:focus{outline:2px solid #92fc62}
 button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:4px;background:#92fc62;color:#041005;font:700 14px Bahnschrift,sans-serif;letter-spacing:.1em;cursor:pointer}</style></head>
 <body><form method="post" action="/login"><h1>MESHRADAR</h1><p>Enter the access key from the console's config.json.</p><!--err-->
-<input type="password" name="key" autocomplete="current-password" autofocus aria-label="Access key"><button type="submit">Unlock</button></form></body></html>"""
+<input type="hidden" name="next" value="/"><input type="password" name="key" autocomplete="current-password" autofocus aria-label="Access key"><button type="submit">Unlock</button></form></body></html>"""
 
 NODE_COLS = ("num", "long_name", "short_name", "hw_model", "role", "last_heard",
              "snr", "hops", "lat", "lon", "alt", "battery", "chan_util",
@@ -199,8 +200,10 @@ class Radio:
         snr, rssi = packet.get("rxSnr"), packet.get("rxRssi")
         channel = int(packet.get("channel") or 0)
         ts = time.time()
-        self.last_rx = ts
         mine = bool(frm) and frm == self.me.get("id")
+        if mine and port == "ADMIN_APP":
+            return  # Local configuration replies are not mesh traffic.
+        self.last_rx = ts
 
         self.store.x(
             "INSERT INTO packets(ts,from_id,to_id,portnum,channel,snr,rssi,hops,summary)"
@@ -282,7 +285,7 @@ class Radio:
 
     @staticmethod
     def read_radio_cfg(iface):
-        """The radio's LoRa and role settings, read-only. tx_power 0 means the region's maximum."""
+        """Current LoRa and role readouts. tx_power 0 selects the radio default."""
         try:
             from meshtastic.protobuf import config_pb2
             lc = iface.localNode.localConfig
@@ -391,6 +394,7 @@ class App:
         self.store, self.radio, self.bind, self.port, self.home = store, radio, bind, port, home
         self.key = key or None
         self.allowed_hosts = {"127.0.0.1", "localhost", bind} | set(hosts or ())
+        self.settings = SettingsEditor(radio)
 
 
 def make_handler(app):
@@ -443,17 +447,22 @@ def make_handler(app):
         def do_login(self):
             if not app.key:
                 return self.send_json({"error": "no access key is configured"}, 404)
+            target = "/"
             try:
                 length = min(max(int(self.headers.get("Content-Length") or 0), 0), 2048)
-                supplied = (parse_qs(self.rfile.read(length).decode("utf-8", "replace")).get("key") or [""])[0]
+                form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+                supplied = (form.get("key") or [""])[0]
+                if form.get("next") == ["/settings"]:
+                    target = "/settings"
             except Exception:
                 supplied = ""
             if supplied and hmac.compare_digest(supplied.encode("utf-8"), app.key.encode("utf-8")):
                 secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
                 cookie = "mk=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict%s" % (app.key, secure)
-                return self.send_body(b"", "text/plain", 303, {"Location": "/", "Set-Cookie": cookie})
+                return self.send_body(b"", "text/plain", 303, {"Location": target, "Set-Cookie": cookie})
             time.sleep(1)
-            page = LOGIN_PAGE.replace("<!--err-->", '<p class="err">That key is not right.</p>')
+            page = LOGIN_PAGE.replace('name="next" value="/"', f'name="next" value="{target}"')
+            page = page.replace("<!--err-->", '<p class="err">That key is not right.</p>')
             return self.send_body(page.encode("utf-8"), "text/html; charset=utf-8", 401)
 
         def send_body(self, body, ctype, code=200, extra=None):
@@ -485,8 +494,11 @@ def make_handler(app):
             if gate == "forbidden":
                 return self.send_json({"error": "forbidden"}, 403)
             if gate == "login":
-                if url.path in ("/", "/index.html"):
-                    return self.send_body(LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                if url.path in ("/", "/index.html", "/settings"):
+                    page = LOGIN_PAGE
+                    if url.path == "/settings":
+                        page = page.replace('name="next" value="/"', 'name="next" value="/settings"')
+                    return self.send_body(page.encode("utf-8"), "text/html; charset=utf-8")
                 return self.send_json({"error": "access key required"}, 401)
             if url.path == "/logout":
                 return self.send_body(b"", "text/plain", 303,
@@ -500,6 +512,18 @@ def make_handler(app):
                     return default
 
             path = url.path
+            if path in ("/settings", "/api/settings"):
+                if not self.is_local() and not self.key_ok():
+                    return self.send_json({"error": "A console access key is required for radio settings."}, 403)
+                if path == "/settings":
+                    with open(os.path.join(HERE, "radio-settings.html"), "rb") as fh:
+                        return self.send_body(fh.read(), "text/html; charset=utf-8")
+                try:
+                    return self.send_json(app.settings.get(qs.get("section", [None])[0], qs.get("operation", [None])[0]))
+                except SettingsError as exc:
+                    return self.send_json({"error": str(exc)}, exc.status)
+                except (OSError, RuntimeError):
+                    return self.send_json({"error": "Radio connection unavailable."}, 503)
             if path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "index.html"), "rb") as fh:
                     return self.send_body(fh.read(), "text/html; charset=utf-8")
@@ -582,8 +606,10 @@ def make_handler(app):
             if gate != "ok":
                 return self.send_json({"error": "access key required" if gate == "login" else "forbidden"},
                                       401 if gate == "login" else 403)
-            if path not in ("/api/send", "/api/read"):
+            if path not in ("/api/send", "/api/read", "/api/settings"):
                 return self.send_json({"error": "not found"}, 404)
+            if path == "/api/settings" and not self.is_local() and not self.key_ok():
+                return self.send_json({"error": "A console access key is required for radio settings."}, 403)
             if "application/json" not in (self.headers.get("Content-Type") or ""):
                 return self.send_json({"error": "send JSON"}, 415)
             try:
@@ -593,6 +619,9 @@ def make_handler(app):
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
                 if not isinstance(data, dict):
                     return self.send_json({"error": "expected a JSON object"}, 400)
+                if path == "/api/settings":
+                    result = app.settings.save(data)
+                    return self.send_json(result, 202 if result["status"] == "pending" else 200)
                 if path == "/api/read":
                     me, peer, through = radio.me.get("id"), data.get("peer"), data.get("through")
                     if not me or data.get("owner") != me:
@@ -605,9 +634,17 @@ def make_handler(app):
                     return self.send_json({"owner": me, "conversations": store.conversations(me)})
                 row = radio.send(data.get("text"), data.get("to") or BROADCAST, int(data.get("channel") or 0))
                 return self.send_json({"ok": True, "id": row})
-            except (ValueError, RuntimeError) as exc:
+            except SettingsError as exc:
+                return self.send_json({"error": str(exc)}, exc.status)
+            except RuntimeError as exc:
+                if path == "/api/settings":
+                    return self.send_json({"error": "Radio connection unavailable."}, 503)
+                return self.send_json({"ok": False, "error": str(exc)}, 400)
+            except ValueError as exc:
                 return self.send_json({"ok": False, "error": str(exc)}, 400)
             except Exception as exc:
+                if path == "/api/settings":
+                    return self.send_json({"error": "The radio could not complete the settings request."}, 503)
                 traceback.print_exc()
                 return self.send_json({"ok": False, "error": str(exc)}, 500)
 

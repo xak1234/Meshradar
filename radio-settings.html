@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08140c"><title>Radio settings · Mesh Radar</title>
+<style>
+:root{color-scheme:dark;--ink:#e4f0e3;--muted:#9baea1;--accent:#a0fa91;--line:#314638;--panel:#111e16;--bg:#08120d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+main{max-width:1080px;margin:auto;padding:22px 24px 40px}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 0 17px;border-bottom:1px solid var(--line)}
+a{color:var(--accent)}header a{text-decoration:none}h1{font-size:clamp(25px,4vw,35px);margin:14px 0 1px;letter-spacing:-.035em}
+h2{margin:0;font-size:24px}p{margin:0}#identity,.hint,.muted{color:var(--muted)}#identity{font:13px Consolas,monospace}
+.layout{display:grid;grid-template-columns:225px minmax(0,1fr);gap:22px;margin-top:20px}nav,.card{border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+nav{padding:9px;align-self:start;max-height:76vh;overflow:auto}nav h3{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:14px 10px 4px}
+button,input,select,textarea{font:inherit}button{cursor:pointer}nav button{width:100%;border:0;text-align:left;padding:6px 10px;border-radius:4px;color:var(--ink);background:transparent}
+nav button[aria-current=true]{background:#25472e;color:var(--accent)}nav button:hover{background:#203628}.card{min-width:0;padding:20px}
+input:not([type=checkbox]),select,textarea{border:1px solid #52675a;background:#09140e;border-radius:5px;color:var(--ink);padding:8px 9px;width:100%;min-width:0}
+textarea{min-height:65px;resize:vertical}input[type=checkbox]{accent-color:#92ef86;width:19px;height:19px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.head{display:flex;align-items:center;gap:16px;justify-content:space-between}.head input{max-width:230px}.note{font-size:13px;color:#eec57b;margin-top:9px}.note:empty{display:none}
+fieldset{border:0;padding:0;margin:10px 0 0;min-width:0}.field{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,.8fr);align-items:center;gap:13px;border-top:1px solid var(--line);padding:11px 0}
+.name{display:block;font-weight:600}.hint{display:block;font-size:12px;margin-top:3px;overflow-wrap:anywhere}.inputbox{min-width:0}.inputbox>*+*{margin-top:5px}.field.edit .name{color:var(--accent)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;position:sticky;bottom:0;padding:12px 0;background:var(--panel);border-top:1px solid var(--line)}
+.actions button{border:1px solid var(--line);border-radius:5px;padding:8px 13px;background:#1b3023;color:var(--ink);font-weight:600}
+.actions #save{background:var(--accent);color:#112617}.actions button:disabled{opacity:.45;cursor:default}
+#status{font-size:13px;color:var(--muted);min-height:20px}#status[data-error=true]{color:#ffb7a8}#bench{color:#ffce83;font-size:13px;padding:10px 0}#bench input{vertical-align:middle;margin:0 7px 0 0}
+#mobileGroup{display:none}.flag{color:#ffce83;font-size:13px;font-weight:600}[hidden]{display:none!important}
+@media(max-width:700px){main{padding:14px 12px 24px}header{padding-right:40px}.layout{display:block;margin-top:12px}nav{display:none}#mobileGroup{display:block;margin-bottom:10px}.card{padding:14px}.head{align-items:start;flex-direction:column;gap:8px}.head input{max-width:none}.field{grid-template-columns:minmax(0,1.05fr) minmax(110px,1fr);gap:8px}input:not([type=checkbox]),select,textarea{font-size:16px}}
+</style></head>
+<body><main>
+<header><div><a href="/">‹ Mesh Radar</a><h1>Radio settings</h1><p id="identity">Connecting to the radio…</p></div><span id="active" class="flag"></span></header>
+<div class="layout"><nav id="groups" aria-label="Setting groups"></nav>
+<section><select id="mobileGroup" aria-label="Setting group"></select><div class="card">
+<div class="head"><h2 id="title">LoRa</h2><input type="search" id="search" placeholder="Find a setting in this group" aria-label="Find a setting in this group"></div>
+<p class="note" id="note"></p><form id="settingsForm" autocomplete="off"><fieldset id="fields"></fieldset>
+<label id="bench" hidden><input id="isolated" type="checkbox">An RF-isolated 50 Ω dummy load is connected.</label>
+<div class="actions"><button type="submit" id="save" disabled>Save to radio</button><button type="button" id="reload">Reload group</button></div></form>
+<p id="status" role="status" aria-live="polite"></p></div></section></div>
+</main><script>
+"use strict";
+const byId = id => document.getElementById(id);
+const groups = byId("groups"), title = byId("title"), note = byId("note");
+const selector = /** @type {HTMLSelectElement} */ (byId("mobileGroup"));
+const search = /** @type {HTMLInputElement} */ (byId("search"));
+const fields = /** @type {HTMLFieldSetElement} */ (byId("fields"));
+const form = /** @type {HTMLFormElement} */ (byId("settingsForm"));
+const save = /** @type {HTMLButtonElement} */ (byId("save"));
+const reload = /** @type {HTMLButtonElement} */ (byId("reload"));
+const isolated = /** @type {HTMLInputElement} */ (byId("isolated"));
+const labels = {hop_limit:"Hop limit", tx_power:"Transmit power (dBm)", tx_enabled:"Transmit enabled",
+  override_duty_cycle:"Duty-cycle override", override_frequency:"Override frequency (MHz)", frequency_offset:"Frequency offset (MHz)",
+  bandwidth:"Bandwidth (kHz)", modem_preset:"Modem preset", sx126x_rx_boosted_gain:"Boosted receive gain",
+  latitude_i:"Latitude (degrees)", longitude_i:"Longitude (degrees)", altitude:"Altitude (metres)", wifi_psk:"Wi-Fi password", psk:"Channel key"};
+const help = {hop_limit:"Maximum relay hops for outgoing packets (0–7).",tx_power:"0 selects automatic power. The radio applies its hardware limit.",
+  override_duty_cycle:"Disables the duty-cycle limit. Turn off before returning to an antenna.",override_frequency:"0 uses the regional frequency plan.",
+  use_preset:"Switch off to use custom bandwidth, spreading factor and coding rate.",fixed_pin:"Bluetooth pairing PIN.",
+  is_managed:"Enabling managed mode can disable local settings access.", is_licensed:"Licensed amateur mode can change encryption on this radio.",
+  position_precision:"Number of position bits shared on this channel.",is_unmessagable:"Controls whether this node advertises that it accepts messages."};
+const notes = {"radio.network":"Changing Wi-Fi, IP or network settings may disconnect this console.",
+  "radio.security":"Changing keys or local administration may affect your ability to reconnect.",
+  fixed:"Saving coordinates enables fixed position. You can switch it off under Position.",
+  ui:"Device UI preferences depend on the installed display. Saving them can restart the radio.",
+  canned:"Separate canned messages with a | character.",ringtone:"Enter the notification tone in RTTTL format."};
+const order = ["hop_limit","tx_enabled","tx_power","sx126x_rx_boosted_gain","region","use_preset","modem_preset","override_duty_cycle","override_frequency"];
+const groupButtons = new Map();
+let catalog = [], current = "", revision = "", bindings = [], working = false, generation = 0, activeOperation = "";
+function element(tag, text) { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; }
+function labelFor(key) { return labels[key] || key.split(".").map(s=>s.replace(/_/g," ").replace(/^./, c=>c.toUpperCase())).join(" · "); }
+function showStatus(message,error=false) { const n=byId("status"); n.textContent=message; n.dataset.error=String(error); }
+async function api(url,options={}) {
+  const response=await fetch(url,{cache:"no-store",...options});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error || "Request failed ("+response.status+")");
+  return data;
+}
+function changed() { return bindings.filter(b=>b.dirty()); }
+function refresh() {
+  const edits=changed();
+  const needsBench=current==="radio.lora" && edits.some(b=>
+    (b.key==="override_duty_cycle" && b.raw()===true) || (b.key==="override_frequency" && Number(b.raw())!==0));
+  byId("bench").hidden=!needsBench;
+  for(const b of bindings) b.row.classList.toggle("edit",b.dirty());
+  save.disabled=working || !edits.length || (needsBench && !isolated.checked);
+  fields.disabled=working; reload.disabled=working; selector.disabled=working;
+}
+function valueEditor(f) {
+  if(f.kind==="boolean" && !f.optional) {
+    const input=document.createElement("input");input.type="checkbox";input.checked=!!f.value;
+    return {node:input, raw:()=>input.checked, value:()=>input.checked};
+  }
+  if(f.kind==="enum" || f.kind==="boolean") {
+    const input=document.createElement("select");
+    const choices=f.kind==="enum"?f.choices:["true","false"];
+    if(f.optional)input.add(new Option("Automatic",""));
+    for(const c of choices)input.add(new Option(c==="true"?"On":c==="false"?"Off":c,c));
+    input.value=f.value==null?"":String(f.value);
+    return {node:input, raw:()=>input.value, value:()=>input.value===""?null:f.kind==="boolean"?input.value==="true":input.value};
+  }
+  const multi=!f.secret && (f.kind==="list" || ["canned","ringtone"].includes(current));
+  const input=multi?document.createElement("textarea"):document.createElement("input");
+  if(input instanceof HTMLInputElement) {
+    input.type=f.secret?"password":(["integer","number"].includes(f.kind)?"number":"text");
+    if(input.type==="number"){input.step=f.kind==="integer"?"1":"any";if(f.min!=null)input.min=String(f.min);if(f.max!=null)input.max=String(f.max);}
+  }
+  input.spellcheck=false; input.autocomplete=f.secret?"new-password":"off";
+  input.value=f.secret || f.value==null?"":f.kind==="list"?JSON.stringify(f.value,null,2):String(f.value);
+  function value() {
+    if(f.kind==="list")return JSON.parse(input.value);
+    if(f.kind==="integer" || f.kind==="number") {
+      if(!input.value.trim()) {if(f.optional)return null;throw Error("Enter a number for "+labelFor(f.key));}
+      const n=Number(input.value);if(!Number.isFinite(n))throw Error("Invalid number");return n;
+    }
+    return input.value;
+  }
+  return {node:input,raw:()=>input.value,value};
+}
+function drawField(f) {
+  const row=element("div"); row.className="field";
+  const box=element("div"), controls=element("div");controls.className="inputbox";
+  const label=element("label",labelFor(f.key));label.className="name";box.append(label);
+  const extra=help[f.key] || (f.kind==="list"?"JSON array of "+(f.item_fields?f.item_fields.join(", "):f.item_type)+".":f.kind==="bytes"?"Base64-encoded bytes.":"");
+  if(extra || f.legacy){const hint=element("span",[extra,f.legacy?"Legacy firmware field.":""].filter(Boolean).join(" "));hint.className="hint";box.append(hint);}
+  const editor=valueEditor(f), id="field-"+f.key;editor.node.id=id;label.htmlFor=id;
+  const original=editor.raw();
+  let dirty=()=>editor.raw()!==original, value=editor.value;
+  if(f.secret) {
+    const mode=document.createElement("select");mode.setAttribute("aria-label",labelFor(f.key)+" action");
+    mode.add(new Option(f.configured?"Keep saved value":"Keep unset","keep"));
+    mode.add(new Option("Replace","replace"));mode.add(new Option("Clear value","clear"));
+    editor.node.hidden=true;
+    mode.addEventListener("change",()=>{editor.node.hidden=mode.value!=="replace";editor.node.required=mode.value==="replace";});
+    controls.append(mode);dirty=()=>mode.value!=="keep";value=()=>mode.value==="clear"?null:editor.value();
+  }
+  controls.append(editor.node);row.append(box,controls);fields.append(row);
+  bindings.push({key:f.key,row,dirty,value,raw:editor.raw});
+}
+function filter() {
+  const q=search.value.trim().toLowerCase();
+  for(const b of bindings)b.row.hidden=!((labelFor(b.key)+" "+b.key).toLowerCase().includes(q));
+}
+async function openGroup(key,force=false) {
+  if(working && !force){selector.value=current;return;}
+  if(!force && changed().length && !confirm("Discard unsaved edits in this group?")){selector.value=current;return;}
+  const seq=++generation;current=key;selector.value=key;revision="";bindings=[];fields.replaceChildren();search.value="";isolated.checked=false;
+  working=true;refresh();
+  title.textContent=catalog.find(s=>s.key===key)?.title || key;
+  note.textContent=notes[key] || "";for(const [k,b] of groupButtons)b.setAttribute("aria-current",String(k===key));
+  showStatus("Reading from the radio…");
+  try {
+    const data=await api("/api/settings?section="+encodeURIComponent(key));if(seq!==generation)return;
+    revision=data.revision;
+    const rank=f=>{const i=order.indexOf(f.key);return i<0?100:i;};
+    for(const f of data.fields.sort((a,b)=>rank(a)-rank(b)))drawField(f);
+    if(key==="radio.lora")byId("active").textContent=data.fields.some(f=>f.key==="override_duty_cycle" && f.value)?"Bench duty-cycle override on":"";
+    showStatus("");
+  } catch(e) {showStatus(e.message,true);}
+  finally {if(seq===generation){working=false;refresh();}}
+}
+async function watch(operation) {
+  activeOperation=operation.id;working=true;refresh();showStatus(operation.message);
+  let result=operation;
+  try {
+    while(result.status==="pending"){
+      await new Promise(resolve=>setTimeout(resolve,1300));
+      result=await api("/api/settings?operation="+encodeURIComponent(operation.id));
+    }
+    activeOperation="";working=false;
+    if(result.status==="verified"){await openGroup(operation.section,true);showStatus(result.message);}
+    else {showStatus(result.message,true);refresh();}
+  } catch(e){activeOperation="";working=false;showStatus("Readback interrupted. Reload the group to check the radio. "+e.message,true);refresh();}
+}
+form.addEventListener("submit",async event=>{
+  event.preventDefault();if(working || !revision || !form.reportValidity())return;
+  try {
+    const changes=Object.fromEntries(changed().map(b=>[b.key,b.value()]));
+    if(!Object.keys(changes).length)return;
+    working=true;refresh();showStatus("Sending the changed settings…");
+    const result=await api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({section:current,revision,changes,bench:isolated.checked})});
+    if(result.status==="pending"){await watch(result);return;}
+    await openGroup(current,true);showStatus(result.message);
+  }catch(e){working=false;showStatus(e.message,true);refresh();}
+});
+form.addEventListener("input",refresh);form.addEventListener("change",refresh);
+search.addEventListener("input",filter);selector.addEventListener("change",()=>openGroup(selector.value));
+reload.addEventListener("click",()=>catalog.length?openGroup(current):start());
+window.addEventListener("beforeunload",e=>{if(!activeOperation && changed().length){e.preventDefault();e.returnValue="";}});
+async function start() {
+  try {
+    const data=await api("/api/settings");catalog=data.sections;
+    byId("identity").textContent=[data.name,data.firmware].filter(Boolean).join(" · ");
+    byId("active").textContent=data.bench_active?"Bench duty-cycle override on":"";
+    for(const name of ["Radio","Channels","Modules"]){
+      const opt=document.createElement("optgroup");opt.label=name;groups.append(element("h3",name));selector.append(opt);
+      for(const s of catalog.filter(x=>x.group===name)){
+        const b=element("button",s.title);b.type="button";b.addEventListener("click",()=>openGroup(s.key));groups.append(b);groupButtons.set(s.key,b);
+        opt.append(new Option(s.title,s.key));
+      }
+    }
+    const pending=data.operation?.status==="pending"?data.operation:null;
+    await openGroup(pending?.section || "radio.lora",true);
+    if(pending)await watch(pending);
+  } catch(e){showStatus(e.message,true);byId("identity").textContent="Radio unavailable";}
+}
+start();
+</script></body></html>

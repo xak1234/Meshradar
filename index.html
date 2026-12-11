@@ -280,6 +280,7 @@
     <div class="lamp" id="lampRx"><i></i><span class="eng">Receive</span></div>
     <div class="lamp red" id="lampTx"><i></i><span class="eng">Transmit</span></div>
   </div>
+  <a class="key" href="/settings" id="radioSettings">Radio settings</a>
   <span class="grow"></span>
   <span class="screw"></span>
 </div>
@@ -551,6 +552,7 @@ function flash(id) {
 }
 function renderHeader() {
   const st = S.state; if (!st) return;
+  $("radioSettings").textContent = st.radio && st.radio.override_duty_cycle ? "Radio settings · Bench override on" : "Radio settings";
   if (st.me && st.me.id) { $("call").textContent = st.me.long || "Mesh Console"; $("ident").textContent = st.me.id + " · emergency mesh set"; }
   const link = $("lampLink");
   link.classList.toggle("on", true); link.classList.toggle("red", !st.connected); link.classList.toggle("blink", !st.connected);
