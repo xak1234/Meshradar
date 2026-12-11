@@ -127,11 +127,21 @@ Manual steering takes over immediately. The amber marker identifies the current 
 Station beacons use the operator’s callsign emoji when the device can render it in colour.
 Home, base stations, relays, trackers, sensors and ordinary radios also have distinct icons.
 
+**Satellite** drapes a 2021 Sentinel-2 composite over the elevation grid and adds imagery to
+the north-up scope. The overview covers 52–55° N and 3° W–0°. Higher detail covers
+53.25–54.25° N and 2.25–0.75° W. The browser requests nearby imagery from the console
+as you fly. Switch **Satellite** off for contours, roads and rivers. The browser remembers
+that choice. Relief also works outside the mapped area and on devices without WebGL 2.
+
 The explorer reads the existing local node and state APIs. Stations without shared
-coordinates remain in the **Unplaced** list. Flight uses bundled Mapzen elevation data
-with a regional grid for Britain and Ireland and a coarser world grid. The terrain and
-flight controls run in the browser. See [terrain credits](explorer/terrain-credits.txt).
-To regenerate the two grids, install Pillow and run `python tools/build_relief.py explorer`.
+coordinates remain in the **Unplaced** list. Flight uses a fine Mapzen elevation grid
+for Yorkshire, a regional grid for Britain and Ireland and a coarser world grid.
+The console serves the maps locally. See [terrain credits](explorer/terrain-credits.txt).
+To rebuild the three grids, install Pillow and run `python tools/build_relief.py explorer`.
+To rebuild the satellite map, install NumPy, Rasterio and Pillow and run
+`python tools/build_satellite.py <cache-directory> explorer/satellite`. The builder reads
+local WorldCover RGBNIR composites named like `N53W002.tif` when present, or reads
+the required windows from the open dataset. These packages are only used at build time.
 Use `python tools/build_flight_map.py <download-cache> explorer/landmarks.json.gz` to regenerate
 the Natural Earth and GeoNames map overlay.
 Run the navigation tests with `node --test tests/test_flight.mjs`.

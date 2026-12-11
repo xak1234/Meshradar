@@ -1,4 +1,5 @@
 import {clamp, course, DEG, groundReader, stationKind, TAU, wrap} from "./flight.mjs";
+import {SatelliteMap} from "./satellite.mjs";
 
 const RELIEF = 2.4;
 export const iconInfo = {
@@ -89,10 +90,11 @@ export class FlightView {
     this.ctx = canvas.getContext("2d", {alpha:false});
     this.mini = scope.getContext("2d");
     this.grids = [];
+    this.satellite = new SatelliteMap();
+    this.useSatellite = true;
     this.mapCells = {};
     this.hits = [];
     this.sky = null;
-    this.lastDraw = 0;
   }
 
   resize() {
@@ -111,9 +113,14 @@ export class FlightView {
     this.resize();
     const {ctx,w,h}=this;
     if (!w || !h) return;
-    if (!this.sky) {
+    const imagery = Boolean(flight && this.useSatellite && this.satellite.prepare(flight.point) === "ready");
+    if (!this.sky || this.photoSky !== imagery) {
+      this.photoSky = imagery;
       this.sky=ctx.createLinearGradient(0,0,0,h*.43);
-      for (const [stop,color] of [[0,"#193b53"],[.22,"#577e8d"],[.43,"#a3b9b0"],[.58,"#e8cca8"],[.75,"#9ba99a"],[1,"#536e64"]])
+      const colours = imagery
+        ? [[0,"#457ba9"],[.28,"#8bb5d2"],[.54,"#c5d4db"],[1,"#bdced5"]]
+        : [[0,"#193b53"],[.22,"#577e8d"],[.43,"#a3b9b0"],[.58,"#e8cca8"],[.75,"#9ba99a"],[1,"#536e64"]];
+      for (const [stop,color] of colours)
         this.sky.addColorStop(Number(stop),String(color));
     }
     ctx.fillStyle=this.sky;ctx.fillRect(0,0,w,h);
@@ -130,8 +137,12 @@ export class FlightView {
       return {x:sx+f*right/depth, y:sy-f*(dz*st+dy*ct)/depth, depth};
     };
     this.drawSun(wrap(295*DEG-yaw+Math.PI,TAU)-Math.PI, f, sy-f*Math.tan(tilt));
-    this.ground(sample,project,sin,cos,f,back,cameraY,flight.point);
-    this.landmarks(flight.point,project,sample,sin,cos);
+    if (imagery) {
+      this.satellite.draw(ctx,w,h,this.ratio,flight.point,sample,sin,cos,f,back,cameraY,st,ct,RELIEF);
+    } else {
+      this.ground(sample,project,sin,cos,f,back,cameraY,flight.point);
+    }
+    this.landmarks(flight.point,project,sample,sin,cos,imagery);
     const planned=flight.orbit||flight.route?.circle;
     if(planned)this.orbitPath(flight.point,planned,project,sample,sin,cos);
     const visible=[];
@@ -150,7 +161,7 @@ export class FlightView {
     const marked=selected==="@launch"&&homeAtBase?ownId:selected;
     this.beacons(visible,project,sample,sin,cos,ownId,marked,clock);
     this.drawCraft(flight,project,back,terrain,clock);
-    this.minimap(visible,flight.heading,marked,ownId);
+    this.minimap(visible,flight.heading,marked,ownId,imagery ? flight.point : null);
   }
 
   drawSun(angle, focal, horizon) {
@@ -225,7 +236,7 @@ export class FlightView {
     }
   }
 
-  landmarks(origin,project,sample,sin,cos) {
+  landmarks(origin,project,sample,sin,cos,imagery) {
     const {ctx,w,h}=this, lonKm=111.195*Math.max(.001,Math.cos(origin.lat*DEG));
     const tileX=Math.floor(wrap(origin.lon+180,360)/2),tileY=Math.min(89,Math.floor((origin.lat+90)/2));
     const span=Math.min(90,Math.ceil(50/(2*lonKm))), labels=[], water=new Path2D(),roads=new Path2D();
@@ -239,7 +250,7 @@ export class FlightView {
     };
     for(let j=Math.max(0,tileY-1);j<=Math.min(89,tileY+1);j++)for(let i=-span;i<=span;i++){
       const cell=this.mapCells[j*180+wrap(tileX+i,180)];if(!cell)continue;
-      for(const [key,path] of /** @type {Array<[string,Path2D]>} */ ([["r",roads],["w",water]])){
+      for(const [key,path] of /** @type {Array<[string,Path2D]>} */ (imagery ? [] : [["r",roads],["w",water]])){
         const list=cell[key]||[];
         for(let index=0;index<list.length;index+=4){
           const a=vertex(list[index],list[index+1]),b=vertex(list[index+2],list[index+3]);
@@ -361,11 +372,12 @@ export class FlightView {
     for(const face of faces)poly(ctx,face.p,face.color);
   }
 
-  minimap(entries,heading,selected="",own="") {
+  minimap(entries,heading,selected="",own="",origin=null) {
     const ctx=this.mini, size=this.scope.width, mid=size/2, edge=mid-9, range=20;
     ctx.clearRect(0,0,size,size);ctx.save();ctx.translate(mid,mid);
     ctx.fillStyle="#132a30";ctx.beginPath();ctx.arc(0,0,edge,0,TAU);ctx.fill();
-    ctx.strokeStyle="#3c5d5e";ctx.lineWidth=1;
+    if (origin) this.satellite.drawScope(ctx, origin, 111.195 * edge / range);
+    ctx.strokeStyle=origin?"#cbe4e08a":"#3c5d5e";ctx.lineWidth=1;
     for(const k of [.5,1]){ctx.beginPath();ctx.arc(0,0,edge*k,0,TAU);ctx.stroke();}
     ctx.beginPath();ctx.moveTo(-edge,0);ctx.lineTo(edge,0);ctx.moveTo(0,-edge);ctx.lineTo(0,edge);ctx.stroke();
     for(const e of entries){

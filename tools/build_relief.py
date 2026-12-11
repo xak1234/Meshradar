@@ -12,8 +12,11 @@ from urllib.request import Request, urlopen
 
 from PIL import Image
 
-
-REGIONS = {"world": (3, 0, 0, 8, 8), "britain-ireland": (7, 59, 35, 7, 10)}
+REGIONS = {
+    "world": (3, 0, 0, 8, 8),
+    "britain-ireland": (7, 59, 35, 7, 10),
+    "yorkshire": (11, 1010, 654, 11, 12),
+}
 BASE = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium"
 
 

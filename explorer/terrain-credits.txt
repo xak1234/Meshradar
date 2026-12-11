@@ -1,7 +1,17 @@
 Mesh Radar 3D Node Explorer
 
+Satellite imagery
+© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
+ESA WorldCover 2021 v200 Sentinel-2 annual RGBNIR composites, CC BY 4.0.
+The visible bands are colour-balanced, sharpened, resampled and encoded as WebP
+for the regional overview and the higher-resolution Yorkshire map.
+https://esa-worldcover.org/en/data-access
+https://creativecommons.org/licenses/by/4.0/
+Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200.
+https://doi.org/10.5281/zenodo.7254221
+
 Terrain Tiles by Mapzen and its data providers. Mesh Radar derives compressed elevation
-grids from the Terrarium tiles. The regional grid covers Britain and Ireland at zoom 7.
+grids from the Terrarium tiles. Yorkshire uses zoom 11. Britain and Ireland use zoom 7.
 The global grid uses zoom 3 within the Web Mercator latitude range.
 
 Dataset and usage

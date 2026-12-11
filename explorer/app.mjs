@@ -11,6 +11,9 @@ const guide = /** @type {HTMLDialogElement} */ (el("guide"));
 const mobile = matchMedia("(max-width:760px)");
 const reduceMotion = matchMedia("(prefers-reduced-motion:reduce)");
 const view = new FlightView(world,scope);
+const satellite = el("satellite");
+try { view.useSatellite = localStorage.getItem("mc.satellite") !== "off"; } catch {}
+satellite.setAttribute("aria-pressed",String(view.useSatellite));
 const tour = {enabled:false,visited:new Set(),current:""};
 const pressed = new Set(), pointers = new Map();
 const motions = {KeyW:"forward",ArrowUp:"forward",KeyS:"reverse",ArrowDown:"reverse",KeyA:"left",ArrowLeft:"left",
@@ -18,6 +21,7 @@ const motions = {KeyW:"forward",ArrowUp:"forward",KeyS:"reverse",ArrowDown:"reve
 let nodes=[], ownId="", base=null, flight=null, selection="", filter="all", lastList="", busy=false;
 let awaitingHash=true, waypoint="", failed=false, available=false, frame=0, previous=0, painted=0, instrumentTime=0, dirty=true;
 let renderedDest="", compassStep=null;
+let terrainStatus = "Loading terrain…";
 const tickMarks=Array.from({length:11},()=>{const n=document.createElement("i");n.className="tick";el("compassTape").append(n);return n;});
 
 function text(id,value) { const target=el(id); if(target.textContent!==value)target.textContent=value; }
@@ -159,7 +163,7 @@ async function refresh() {
   }finally{clearTimeout(timeout);busy=false;}
 }
 async function loadTerrain() {
-  const files=["britain-ireland","world"];
+  const files=["yorkshire","britain-ireland","world"];
   const grids=Promise.allSettled(files.map(async name=>{
     const r=await fetch("/explorer/"+name+".relief");if(!r.ok)throw Error("Terrain unavailable");
     return readRelief(await r.arrayBuffer());
@@ -168,11 +172,15 @@ async function loadTerrain() {
     if(!r.ok)throw Error("Map detail unavailable");return r.json();
   }).then(cells=>{view.mapCells=cells;dirty=true;}).catch(()=>{});
   view.grids=(await grids).flatMap(r=>r.status==="fulfilled"?[r.value]:[]);
-  text("terrainState",view.grids.length===2?"Terrain · Mapzen":view.grids.length?"Partial terrain · Mapzen":"Survey grid · terrain unavailable");
+  terrainStatus=view.grids.length===files.length?"Terrain · Mapzen":view.grids.length?"Partial terrain · Mapzen":"Survey grid · terrain unavailable";
   dirty=true;
   await details;
 }
 function instruments(){
+  const status = view.useSatellite && flight ? view.satellite.state : "off";
+  const mapStatus = {ready:"Satellite · ESA 2021",loading:"Loading satellite…",outside:"Relief · outside coverage",offline:"Relief · imagery unavailable"};
+  text("terrainState",mapStatus[status] || terrainStatus);
+  text("credits",status==="ready"?"© ESA WorldCover":"Map credits");
   if(!flight){text("mode",tour.enabled?"Waiting":"Hover");el("destination").hidden=true;return;}
   const deg=wrap(Math.round(flight.heading/DEG),360), yaw=wrap(flight.viewHeading/DEG,360);
   text("heading",String(deg).padStart(3,"0")+"°");
@@ -245,6 +253,13 @@ world.addEventListener("click",event=>{
   if(id){select(id);if(mobile.matches)changeDrawer(true);}
 });
 el("autoTour").addEventListener("click",toggleTour);
+satellite.addEventListener("click",()=>{
+  view.useSatellite = !view.useSatellite;
+  satellite.setAttribute("aria-pressed",String(view.useSatellite));
+  try { localStorage.setItem("mc.satellite",view.useSatellite ? "on" : "off"); } catch {}
+  dirty = true;
+  world.focus({preventScroll:true});
+});
 home.addEventListener("click",returnHome);
 visit.addEventListener("click",()=>goTo(nodes.find(n=>n.id===selection)));
 search.addEventListener("input",drawList);

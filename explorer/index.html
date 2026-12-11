@@ -7,7 +7,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="back" href="/">‹ <span>Mesh Radar</span></a>
+  <a class="back" href="/" aria-label="Back to Mesh Radar">‹ <span>Mesh Radar</span></a>
   <h1>3D Node Explorer</h1>
   <span class="link-state" id="linkState" role="status">Connecting</span>
   <button class="list-toggle" id="listToggle" aria-expanded="false" aria-controls="directory">Stations</button>
@@ -19,6 +19,7 @@
     <div class="nav-tools">
       <button id="autoTour" class="auto" type="button" aria-pressed="false"><span aria-hidden="true">⟳</span> Auto tour</button>
       <button id="home" type="button" title="Return to launch point (Home)">Home</button>
+      <button id="satellite" type="button" aria-pressed="true" title="Toggle satellite imagery">Satellite</button>
       <button id="help" aria-label="Flight controls and terrain information" title="Flight controls (?)">?</button>
     </div>
     <div id="flightNotice" class="notice" role="status">Loading stations…</div>
@@ -34,7 +35,7 @@
         <button data-motion="reverse" aria-label="Fly backwards">▼</button>
         <button data-motion="right" aria-label="Turn right">▶</button>
       </div>
-      <div class="height-pad"><button data-motion="up" aria-label="Climb">＋</button><button data-motion="down" aria-label="Descend">−</button></div>
+      <div class="height-pad"><button data-motion="up" aria-label="Climb">+</button><button data-motion="down" aria-label="Descend">−</button></div>
     </div>
     <div class="instruments">
       <div><span>Flight mode</span><b id="mode">Hover</b></div>
@@ -55,14 +56,16 @@
     </section>
   </aside>
 </main>
-<footer><strong title="This radio and stations heard in the last two hours">Nodes online <span id="onlineCount">—</span></strong><span id="terrainState">Loading terrain…</span><span class="foot-controls"><kbd>WASD</kbd> Fly <kbd>R / F</kbd> Height <kbd>Shift</kbd> Boost</span><a href="/explorer/terrain-credits.txt" target="_blank" rel="noopener">Terrain credits</a></footer>
+<footer><strong title="This radio and stations heard in the last two hours">Nodes online <span id="onlineCount">—</span></strong><span id="terrainState">Loading terrain…</span><span class="foot-controls"><kbd>WASD</kbd> Fly <kbd>R / F</kbd> Height <kbd>Shift</kbd> Boost</span><a href="/explorer/terrain-credits.txt" target="_blank" rel="noopener" id="credits">Map credits</a></footer>
 <dialog id="guide" aria-labelledby="guideTitle">
   <form method="dialog"><button class="dialog-close" aria-label="Close flight controls">×</button></form>
   <h2 id="guideTitle">Flight controls</h2>
   <dl><div><dt>Fly forward / reverse</dt><dd>W / S or ↑ / ↓</dd></div><div><dt>Turn left / right</dt><dd>A / D or ← / →</dd></div><div><dt>Climb / descend</dt><dd>R / F</dd></div><div><dt>Boost while flying</dt><dd>Shift</dd></div><div><dt>Brake and hover</dt><dd>Space</dd></div><div><dt>Return to launch</dt><dd>Home</dd></div></dl>
   <p>On touchscreens, hold an arrow to fly and use + or − for height. Tap a beacon or choose a station to inspect it.</p>
   <p>Auto tour visits up to five of the most recently heard stations with a shared position. The dashed amber line marks the orbit around each stop. Steering returns you to manual flight.</p>
+  <p>Satellite shows 2021 imagery across Yorkshire and the surrounding region. Switch it off for roads, rivers and contours. Relief takes over outside coverage or if imagery is unavailable.</p>
   <p>Beacons mark last shared positions. The terrain uses 2.4× vertical exaggeration. The scope is north-up and covers 20 km from the craft.</p>
+  <p>© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium</p>
 </dialog>
 <script type="module" src="/explorer/app.mjs"></script>
 </body></html>

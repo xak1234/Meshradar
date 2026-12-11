@@ -9,8 +9,8 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import Request, urlopen
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from mesh_console import App, Radio, Store, make_handler
 from places import nearby_place
@@ -65,6 +65,22 @@ class ConsoleTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as caught:
             urlopen(Request(self.url + "/explorer/app.mjs", headers=headers), timeout=5)
         self.assertEqual(caught.exception.code, 401)
+
+    def test_satellite_maps_follow_console_access_and_bounds(self):
+        self.app.key = "test-console-key"
+        headers = {"X-Forwarded-For": "192.0.2.9"}
+        for name in ("north", "2-1"):
+            url = self.url + f"/explorer/satellite/{name}.webp"
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(Request(url, headers=headers), timeout=5)
+            self.assertEqual(caught.exception.code, 401)
+            with urlopen(Request(url, headers={**headers, "X-Mesh-Key": self.app.key}), timeout=5) as response:
+                self.assertEqual(response.headers.get_content_type(), "image/webp")
+                self.assertIn("private", response.headers["Cache-Control"])
+                self.assertEqual(response.read()[8:12], b"WEBP")
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(self.url + "/explorer/satellite/6-0.webp", timeout=5)
+        self.assertEqual(caught.exception.code, 404)
 
     def test_personal_history_and_unread_receipts(self):
         self.receive(A, ME, "First private message")

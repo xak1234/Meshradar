@@ -38,10 +38,15 @@ EXPLORER_FILES = {
     "/explorer/app.mjs": ("app.mjs", "text/javascript; charset=utf-8"),
     "/explorer/flight.mjs": ("flight.mjs", "text/javascript; charset=utf-8"),
     "/explorer/view.mjs": ("view.mjs", "text/javascript; charset=utf-8"),
+    "/explorer/satellite.mjs": ("satellite.mjs", "text/javascript; charset=utf-8"),
     "/explorer/terrain-credits.txt": ("terrain-credits.txt", "text/plain; charset=utf-8"),
     "/explorer/world.relief": ("world.relief.gz", "application/octet-stream"),
     "/explorer/britain-ireland.relief": ("britain-ireland.relief.gz", "application/octet-stream"),
+    "/explorer/yorkshire.relief": ("yorkshire.relief.gz", "application/octet-stream"),
     "/explorer/landmarks.json": ("landmarks.json.gz", "application/json"),
+    "/explorer/satellite/north.webp": ("satellite/north.webp", "image/webp"),
+    **{f"/explorer/satellite/{col}-{row}.webp": (f"satellite/{col}-{row}.webp", "image/webp")
+       for col in range(6) for row in range(4)},
 }
 
 # Bind :me to the attached radio. Older logs can also contain other radios' traffic.
@@ -534,7 +539,9 @@ def make_handler(app):
                 except FileNotFoundError:
                     return self.send_json({"error": "Explorer asset unavailable."}, 404)
                 extra = {}
-                if file_name.endswith(".gz"):
+                if file_name.endswith(".webp"):
+                    extra = {"Cache-Control": "private, max-age=86400"}
+                elif file_name.endswith(".gz"):
                     extra = {"Cache-Control": "private, max-age=86400", "Vary": "Accept-Encoding"}
                     accepted = (self.headers.get("Accept-Encoding") or "").lower().split(",")
                     if any(coding.strip() == "gzip" for coding in accepted):
