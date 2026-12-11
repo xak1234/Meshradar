@@ -7,6 +7,7 @@ API on 127.0.0.1. Nothing else should connect to the radio while it runs.
 """
 import argparse
 import csv
+import gzip
 import hmac
 import io
 import json
@@ -31,6 +32,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_TEXT_BYTES = 200
 BROADCAST = "^all"
 ONLINE_WINDOW = 2 * 60 * 60
+EXPLORER_FILES = {
+    "/explorer": ("index.html", "text/html; charset=utf-8"),
+    "/explorer/flight.css": ("flight.css", "text/css; charset=utf-8"),
+    "/explorer/app.mjs": ("app.mjs", "text/javascript; charset=utf-8"),
+    "/explorer/flight.mjs": ("flight.mjs", "text/javascript; charset=utf-8"),
+    "/explorer/view.mjs": ("view.mjs", "text/javascript; charset=utf-8"),
+    "/explorer/terrain-credits.txt": ("terrain-credits.txt", "text/plain; charset=utf-8"),
+    "/explorer/world.relief": ("world.relief.gz", "application/octet-stream"),
+    "/explorer/britain-ireland.relief": ("britain-ireland.relief.gz", "application/octet-stream"),
+    "/explorer/landmarks.json": ("landmarks.json.gz", "application/json"),
+}
 
 # Bind :me to the attached radio. Older logs can also contain other radios' traffic.
 DIRECT_MESSAGES = """((direction='in' AND to_id=:me AND from_id NOT IN ('', '^all', :me))
@@ -452,8 +464,9 @@ def make_handler(app):
                 length = min(max(int(self.headers.get("Content-Length") or 0), 0), 2048)
                 form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
                 supplied = (form.get("key") or [""])[0]
-                if form.get("next") == ["/settings"]:
-                    target = "/settings"
+                requested = (form.get("next") or ["/"])[0]
+                if requested in ("/settings", "/explorer"):
+                    target = requested
             except Exception:
                 supplied = ""
             if supplied and hmac.compare_digest(supplied.encode("utf-8"), app.key.encode("utf-8")):
@@ -469,9 +482,8 @@ def make_handler(app):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            for k, v in (extra or {}).items():
+            for k, v in {"Cache-Control": "no-store", **(extra or {})}.items():
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -490,14 +502,16 @@ def make_handler(app):
 
         def do_GET(self):
             url = urlparse(self.path)
+            if url.path == "/explorer/":
+                return self.send_body(b"", "text/plain", 303, {"Location": "/explorer"})
             gate = self.access()
             if gate == "forbidden":
                 return self.send_json({"error": "forbidden"}, 403)
             if gate == "login":
-                if url.path in ("/", "/index.html", "/settings"):
+                if url.path in ("/", "/index.html", "/settings", "/explorer"):
                     page = LOGIN_PAGE
-                    if url.path == "/settings":
-                        page = page.replace('name="next" value="/"', 'name="next" value="/settings"')
+                    if url.path in ("/settings", "/explorer"):
+                        page = page.replace('name="next" value="/"', f'name="next" value="{url.path}"')
                     return self.send_body(page.encode("utf-8"), "text/html; charset=utf-8")
                 return self.send_json({"error": "access key required"}, 401)
             if url.path == "/logout":
@@ -512,6 +526,22 @@ def make_handler(app):
                     return default
 
             path = url.path
+            if path in EXPLORER_FILES:
+                file_name, content_type = EXPLORER_FILES[path]
+                try:
+                    with open(os.path.join(HERE, "explorer", file_name), "rb") as fh:
+                        payload = fh.read()
+                except FileNotFoundError:
+                    return self.send_json({"error": "Explorer asset unavailable."}, 404)
+                extra = {}
+                if file_name.endswith(".gz"):
+                    extra = {"Cache-Control": "private, max-age=86400", "Vary": "Accept-Encoding"}
+                    accepted = (self.headers.get("Accept-Encoding") or "").lower().split(",")
+                    if any(coding.strip() == "gzip" for coding in accepted):
+                        extra["Content-Encoding"] = "gzip"
+                    else:
+                        payload = gzip.decompress(payload)
+                return self.send_body(payload, content_type, extra=extra)
             if path in ("/settings", "/api/settings"):
                 if not self.is_local() and not self.key_ok():
                     return self.send_json({"error": "A console access key is required for radio settings."}, 403)

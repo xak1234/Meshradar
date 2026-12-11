@@ -156,6 +156,7 @@
   .bar.low i.on { background: var(--red); box-shadow: 0 0 5px rgba(240,65,43,.7); }
   .dhead .mode { display: flex; gap: 6px; }
   .dhead .mode .key { padding: 4px 11px; font-size: 11px; flex: none; }
+  .dhead .mode a.key { text-decoration: none; align-content: center; }
   .radar { position: relative; min-height: 0; overflow: hidden; }
   .radar canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .tiles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: .5;
@@ -298,7 +299,7 @@
 
   <div class="glass display">
     <div class="dhead"><b class="glow" id="headName">Public</b><span id="headSub"></span><span class="wait" id="wait"></span>
-      <span class="mode"><button class="key on" id="modeTraffic" type="button">Traffic</button><button class="key" id="modeRadar" type="button">Radar</button></span></div>
+      <span class="mode"><button class="key on" id="modeTraffic" type="button">Traffic</button><button class="key" id="modeRadar" type="button">Radar</button><a class="key" id="openExplorer" href="/explorer">3D Explorer</a></span></div>
     <div class="scroll" id="logwrap"><div id="log"></div></div>
     <div class="radar hide" id="radar">
       <div class="tiles" id="tiles"></div>
@@ -892,6 +893,7 @@ function showInfo(id) {
   talk.type = "button"; talk.addEventListener("click", () => { tune(id); setMode("traffic"); textInput.focus(); });
   row.append(talk);
   if (has(n.lat) && has(n.lon)) {
+    const flight = el("a", "key", "Fly here"); flight.href = "/explorer#" + encodeURIComponent(n.node_id); row.append(flight);
     const a = el("a", "key", "Open map"); a.target = "_blank"; a.rel = "noopener";
     a.href = "https://www.openstreetmap.org/?mlat=" + n.lat + "&mlon=" + n.lon + "#map=13/" + n.lat + "/" + n.lon; row.append(a);
   }

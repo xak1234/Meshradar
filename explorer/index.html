@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10252b"><title>3D Node Explorer · Mesh Radar</title>
+<link rel="stylesheet" href="/explorer/flight.css">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="/">‹ <span>Mesh Radar</span></a>
+  <h1>3D Node Explorer</h1>
+  <span class="link-state" id="linkState" role="status">Connecting</span>
+  <button class="list-toggle" id="listToggle" aria-expanded="false" aria-controls="directory">Stations</button>
+</header>
+<main>
+  <section class="viewport" aria-label="Flight view">
+    <canvas id="world" tabindex="0" aria-label="3D terrain and station beacons. Fly with W A S D and change height with R and F."></canvas>
+    <div class="hud-top"><div class="compass" aria-hidden="true"><span class="pointer">▾</span><div id="compassTape"></div></div></div>
+    <div class="nav-tools">
+      <button id="autoTour" class="auto" type="button" aria-pressed="false"><span aria-hidden="true">⟳</span> Auto tour</button>
+      <button id="home" type="button" title="Return to launch point (Home)">Home</button>
+      <button id="help" aria-label="Flight controls and terrain information" title="Flight controls (?)">?</button>
+    </div>
+    <div id="flightNotice" class="notice" role="status">Loading stations…</div>
+    <div class="destination" id="destination" hidden>
+      <span class="destination-icon" id="destIcon"></span>
+      <div><small id="leg">Waypoint</small><strong id="destName"></strong><span id="destPlace"></span></div>
+    </div>
+    <div class="scope"><canvas id="scope" width="140" height="140" aria-label="North-up station scope with a 20 kilometre radius"></canvas><small>20 km</small></div>
+    <div class="touch-pads" id="touchPads" aria-label="Touch flight controls">
+      <div class="dpad">
+        <button data-motion="forward" aria-label="Fly forward">▲</button>
+        <button data-motion="left" aria-label="Turn left">◀</button>
+        <button data-motion="reverse" aria-label="Fly backwards">▼</button>
+        <button data-motion="right" aria-label="Turn right">▶</button>
+      </div>
+      <div class="height-pad"><button data-motion="up" aria-label="Climb">＋</button><button data-motion="down" aria-label="Descend">−</button></div>
+    </div>
+    <div class="instruments">
+      <div><span>Flight mode</span><b id="mode">Hover</b></div>
+      <div><span>Heading</span><b id="heading">—</b></div>
+      <div><span>Height AGL</span><b id="height">—</b></div>
+      <div><span>Speed</span><b id="speed">—</b></div>
+    </div>
+  </section>
+  <aside id="directory" aria-label="Station directory">
+    <div class="side-head"><div><h2>Stations</h2><p id="counts">Reading register…</p></div><button id="closeList" aria-label="Close stations">×</button></div>
+    <input id="search" type="search" placeholder="Find a station or place" aria-label="Find a station or place" autocomplete="off">
+    <div class="filterbar" aria-label="Station filters"><button data-group="all" aria-pressed="true">All</button><button data-group="plotted" aria-pressed="false">On map</button><button data-group="unknown" aria-pressed="false">Unplaced</button></div>
+    <div class="station-list" id="stations"></div>
+    <section id="stationDetail" class="detail" aria-label="Selected station" hidden>
+      <div class="detail-head"><span id="detailIcon" class="icon"></span><div><small id="detailKind"></small><h3 id="detailName"></h3></div></div>
+      <p id="detailPlace"></p><dl><div><dt>Last heard</dt><dd id="detailHeard"></dd></div><div><dt>Radio path</dt><dd id="detailHops"></dd></div><div><dt>From craft</dt><dd id="detailRange"></dd></div></dl>
+      <button id="visit" type="button">Fly to station <span aria-hidden="true">↗</span></button>
+    </section>
+  </aside>
+</main>
+<footer><strong title="This radio and stations heard in the last two hours">Nodes online <span id="onlineCount">—</span></strong><span id="terrainState">Loading terrain…</span><span class="foot-controls"><kbd>WASD</kbd> Fly <kbd>R / F</kbd> Height <kbd>Shift</kbd> Boost</span><a href="/explorer/terrain-credits.txt" target="_blank" rel="noopener">Terrain credits</a></footer>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <form method="dialog"><button class="dialog-close" aria-label="Close flight controls">×</button></form>
+  <h2 id="guideTitle">Flight controls</h2>
+  <dl><div><dt>Fly forward / reverse</dt><dd>W / S or ↑ / ↓</dd></div><div><dt>Turn left / right</dt><dd>A / D or ← / →</dd></div><div><dt>Climb / descend</dt><dd>R / F</dd></div><div><dt>Boost while flying</dt><dd>Shift</dd></div><div><dt>Brake and hover</dt><dd>Space</dd></div><div><dt>Return to launch</dt><dd>Home</dd></div></dl>
+  <p>On touchscreens, hold an arrow to fly and use + or − for height. Tap a beacon or choose a station to inspect it.</p>
+  <p>Auto tour visits up to five of the most recently heard stations with a shared position. The dashed amber line marks the orbit around each stop. Steering returns you to manual flight.</p>
+  <p>Beacons mark last shared positions. The terrain uses 2.4× vertical exaggeration. The scope is north-up and covers 20 km from the craft.</p>
+</dialog>
+<script type="module" src="/explorer/app.mjs"></script>
+</body></html>

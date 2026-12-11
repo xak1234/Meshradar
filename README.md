@@ -112,6 +112,30 @@ or phone app over Wi-Fi, or send through the console's API instead.
 
 To use the plain yellow case instead of the artwork, remove `class="skin"` from `<body>` in `index.html`.
 
+### 3D Node Explorer
+
+Open **3D Explorer** beside **Radar**, or choose **Fly here** on a radar beacon. Fly the
+survey craft with **W/S** to move, **A/D** to steer, **R/F** to climb or descend, and
+**Shift** for boost. **Space** brakes. The arrow keys and phone touch controls also work.
+Select a beacon or a station in the directory to see its nearby settlement and distance from
+the craft. Major roads, rivers and town labels give geographic context. **Home** returns to the launch area.
+
+**Auto tour** follows curved approaches and flies a full clockwise circuit around each of
+up to five recently heard stations, ordered by last-heard time. Newly heard stations enter
+the tour when the register refreshes. A single eligible station gets a continuous orbit.
+Manual steering takes over immediately. The amber marker identifies the current stop.
+Station beacons use the operator’s callsign emoji when the device can render it in colour.
+Home, base stations, relays, trackers, sensors and ordinary radios also have distinct icons.
+
+The explorer reads the existing local node and state APIs. Stations without shared
+coordinates remain in the **Unplaced** list. Flight uses bundled Mapzen elevation data
+with a regional grid for Britain and Ireland and a coarser world grid. The terrain and
+flight controls run in the browser. See [terrain credits](explorer/terrain-credits.txt).
+To regenerate the two grids, install Pillow and run `python tools/build_relief.py explorer`.
+Use `python tools/build_flight_map.py <download-cache> explorer/landmarks.json.gz` to regenerate
+the Natural Earth and GeoNames map overlay.
+Run the navigation tests with `node --test tests/test_flight.mjs`.
+
 ### Radio settings
 
 Open **Radio settings** on the console or in its Android app. The editor reads the attached

@@ -1,5 +1,6 @@
 """Exercise the console over loopback with an in-memory log and no radio connection."""
 
+import gzip
 import json
 import sqlite3
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from mesh_console import App, Radio, Store, make_handler
 from places import nearby_place
@@ -24,8 +26,8 @@ class ConsoleTests(unittest.TestCase):
         self.radio = Radio(self.store)
         self.radio.me = {"id": ME}
         self.radio.connected = True
-        app = App(self.store, self.radio, "127.0.0.1", 0)
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+        self.app = App(self.store, self.radio, "127.0.0.1", 0)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
         self.worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.worker.start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -43,6 +45,26 @@ class ConsoleTests(unittest.TestCase):
     def receive(self, sender, to, text):
         self.radio.on_packet({"fromId": sender, "toId": to,
                               "decoded": {"portnum": "TEXT_MESSAGE_APP", "text": text}})
+
+    def test_explorer_page_assets_and_access(self):
+        with urlopen(self.url + "/explorer", timeout=5) as response:
+            self.assertIn(b'id="autoTour"', response.read())
+        with urlopen(self.url + "/explorer/flight.mjs", timeout=5) as response:
+            self.assertEqual(response.headers.get_content_type(), "text/javascript")
+        request = Request(self.url + "/explorer/britain-ireland.relief", headers={"Accept-Encoding": "gzip"})
+        with urlopen(request, timeout=5) as response:
+            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+            self.assertEqual(gzip.decompress(response.read())[:4], b"MRF1")
+        with urlopen(self.url + "/explorer/landmarks.json", timeout=5) as response:
+            self.assertIsNone(response.headers.get("Content-Encoding"))
+            self.assertTrue(json.load(response))
+        self.app.key = "test-console-key"
+        headers = {"X-Forwarded-For": "192.0.2.9"}
+        with urlopen(Request(self.url + "/explorer", headers=headers), timeout=5) as response:
+            self.assertIn(b'name="next" value="/explorer"', response.read())
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(Request(self.url + "/explorer/app.mjs", headers=headers), timeout=5)
+        self.assertEqual(caught.exception.code, 401)
 
     def test_personal_history_and_unread_receipts(self):
         self.receive(A, ME, "First private message")
