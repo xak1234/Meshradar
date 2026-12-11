@@ -51,6 +51,7 @@ LIMITS = {
     "nag_timeout": (0, 65535), "screen_timeout": (0, 65535),
 }
 COUNTS = {"ignore_incoming": 3, "admin_key": 3, "available_pins": 4}
+FLAG_ENUMS = {"position_flags": "PositionFlags", "enabled_protocols": "ProtocolFlags"}
 
 
 def editable(section: Section, msg: Message, prefix: str = ""):
@@ -109,6 +110,9 @@ def describe(section, message):
                 "optional": field.has_presence, "legacy": field.GetOptions().deprecated}
         if field.enum_type:
             item["choices"] = [v.name for v in field.enum_type.values]
+        if field.name in FLAG_ENUMS:
+            flags = field.containing_type.enum_types_by_name[FLAG_ENUMS[field.name]]
+            item["flags"] = {v.name: v.number for v in flags.values if v.number}
         if field.name in LIMITS:
             item["min"], item["max"] = LIMITS[field.name]
         if field.is_repeated:
@@ -190,7 +194,7 @@ def decode_value(section, key, field, value):
             if not low <= v <= high:
                 raise ValueError(f"Allowed range is {low} to {high}")
         if section.key == "radio.lora" and field.name in ("spread_factor", "coding_rate") and v:
-            if v < (7 if field.name == "spread_factor" else 5):
+            if v < 5:
                 raise ValueError("Invalid LoRa modulation parameter")
     return value
 

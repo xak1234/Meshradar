@@ -40,8 +40,10 @@ def sections(iface):
             if f.name not in cache.DESCRIPTOR.fields_by_name:
                 continue  # Session keys and the separate device UI are not normal config sections.
             value = f.number - 1
-            enum_name = enum.Name(value)
-            bit = mesh_pb2.ExcludedModules.DESCRIPTOR.values_by_name.get(enum_name)
+            entry = enum.DESCRIPTOR.values_by_number.get(value)
+            if entry is None:
+                continue
+            bit = mesh_pb2.ExcludedModules.DESCRIPTOR.values_by_name.get(entry.name)
             if bit and excluded & bit.number:
                 continue
             if f.name in ("traffic_management", "tak") and not cache.HasField(f.name):
@@ -215,6 +217,8 @@ class SettingsEditor:
             expected = self._values(section, proposed, changes)
             if expected == self._values(section, body, changes) and (fixed is not False):
                 return {"status": "verified", "section": section.key, "message": "The radio already has these values."}
+            if self._iface() is not iface:
+                raise SettingsError(409, "The radio has reconnected. Reload this group before saving.")
             rejected = threading.Event()
             sent = send_setting(iface, section, proposed, passkey, rejected)
             operation = {"id": secrets.token_hex(12), "section": section.key, "status": "pending",
@@ -230,6 +234,7 @@ class SettingsEditor:
         deadline = time.monotonic() + 70
         mismatches = []
         ui_restarted = False
+        position_refreshed = False
         try:
             while time.monotonic() < deadline:
                 time.sleep(1)
@@ -248,6 +253,10 @@ class SettingsEditor:
                         if not mismatches and fixed is not False:
                             status, detail = "verified", "Saved and verified on the radio."
                             break
+                        if section.key == "fixed" and fixed and not position_refreshed:
+                            # Coordinates arrive in the node database stream when the client connects.
+                            position_refreshed = True
+                            self.radio.on_lost(interface=iface)
                         if section.key == "ui" and not ui_restarted:
                             # This firmware reads its saved DeviceUIConfig file on boot.
                             ui_restarted = True

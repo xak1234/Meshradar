@@ -71,6 +71,15 @@ class RadioSettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_patch(group, result, {"latitude_i": 91}, False)
 
+    def test_bit_flags_match_firmware_and_preserve_unknown_bits(self):
+        group = section("radio.position")
+        original = config_pb2.Config.PositionConfig(position_flags=4096)
+        fields = {f["key"]: f for f in describe(group, original)}
+        flags = fields["position_flags"]["flags"]
+        self.assertEqual(flags["ALTITUDE"], 1)
+        changed = apply_patch(group, original, {"position_flags": original.position_flags | flags["SPEED"]}, False)
+        self.assertEqual(changed.position_flags, 4608)
+
 
 if __name__ == "__main__":
     unittest.main()
