@@ -24,15 +24,24 @@ import meshtastic.serial_interface
 import meshtastic.tcp_interface
 from pubsub import pub
 
+from places import nearby_place, valid_position
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_TEXT_BYTES = 200
 BROADCAST = "^all"
+ONLINE_WINDOW = 2 * 60 * 60
+
+# Bind :me to the attached radio. Older logs can also contain other radios' traffic.
+DIRECT_MESSAGES = """((direction='in' AND to_id=:me AND from_id NOT IN ('', '^all', :me))
+                   OR (direction='out' AND from_id=:me AND to_id NOT IN ('', '^all', :me)))"""
+DM_PEER = "CASE direction WHEN 'in' THEN from_id ELSE to_id END"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, direction TEXT NOT NULL,
   from_id TEXT, from_name TEXT, to_id TEXT, channel INTEGER, text TEXT,
-  snr REAL, rssi REAL, hops INTEGER, packet_id INTEGER, status TEXT);
+  snr REAL, rssi REAL, hops INTEGER, packet_id INTEGER, status TEXT,
+  dm_read INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS nodes(
   node_id TEXT PRIMARY KEY, num INTEGER, long_name TEXT, short_name TEXT,
   hw_model TEXT, role TEXT, first_seen REAL, last_heard REAL, snr REAL,
@@ -45,6 +54,8 @@ CREATE TABLE IF NOT EXISTS packets(
 CREATE INDEX IF NOT EXISTS ix_packets_ts ON packets(ts);
 CREATE INDEX IF NOT EXISTS ix_packets_from ON packets(from_id);
 CREATE INDEX IF NOT EXISTS ix_messages_packet ON messages(packet_id);
+CREATE INDEX IF NOT EXISTS ix_messages_to ON messages(to_id, from_id, id) WHERE direction='in';
+CREATE INDEX IF NOT EXISTS ix_messages_from ON messages(from_id, to_id, id) WHERE direction='out';
 """
 
 LOGIN_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -81,7 +92,10 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
-        self.db.commit()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if "dm_read" not in {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}:
+                self.db.execute("ALTER TABLE messages ADD COLUMN dm_read INTEGER NOT NULL DEFAULT 1")
 
     def q(self, sql, args=()):
         with self.lock:
@@ -92,6 +106,21 @@ class Store:
             cur = self.db.execute(sql, args)
             self.db.commit()
             return cur.lastrowid
+
+    def conversations(self, me):
+        return self.q(f"""
+            WITH threads AS (
+                SELECT {DM_PEER} AS peer, MAX(id) AS latest,
+                       SUM(CASE WHEN direction='in' AND dm_read=0 THEN 1 ELSE 0 END) AS unread
+                FROM messages WHERE {DIRECT_MESSAGES} GROUP BY peer
+            )
+            SELECT t.peer, t.unread, m.id, m.ts, m.direction, m.text, m.from_name
+            FROM threads t JOIN messages m ON m.id=t.latest ORDER BY m.id DESC
+        """, {"me": me})
+
+    def thread(self, me, peer, after):
+        return self.q(f"SELECT * FROM messages WHERE {DIRECT_MESSAGES} AND {DM_PEER}=:peer"
+                      " AND id>:after ORDER BY id", {"me": me, "peer": peer, "after": after})
 
     def upsert_node(self, node_id, bump=False, **fields):
         now = time.time()
@@ -186,10 +215,10 @@ class Radio:
 
         if port == "TEXT_MESSAGE_APP" and not mine:
             self.store.x(
-                "INSERT INTO messages(ts,direction,from_id,from_name,to_id,channel,text,snr,rssi,hops,packet_id,status)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages(ts,direction,from_id,from_name,to_id,channel,text,snr,rssi,hops,packet_id,status,dm_read)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ts, "in", frm, self.node_name(frm), to, channel, d.get("text"),
-                 snr, rssi, hops, packet.get("id"), "received"))
+                 snr, rssi, hops, packet.get("id"), "received", int(not frm or not to or to == BROADCAST)))
 
     def apply_ack(self, request_id, frm, reason):
         rows = self.store.q("SELECT id, to_id FROM messages WHERE packet_id=? AND direction='out'", (request_id,))
@@ -211,8 +240,9 @@ class Radio:
                 return (d.get("text") or "")[:120]
             if port == "POSITION_APP":
                 p = d.get("position") or {}
-                if p.get("latitude") is not None:
-                    return "%.4f, %.4f" % (p.get("latitude"), p.get("longitude"))
+                lat, lon = p.get("latitude"), p.get("longitude")
+                if lat is not None and lon is not None and valid_position(lat, lon):
+                    return f"{lat:.4f}, {lon:.4f}"
             if port == "NODEINFO_APP":
                 u = d.get("user") or {}
                 return "%s (%s) %s" % (u.get("longName", "?"), u.get("shortName", "?"), u.get("hwModel", ""))
@@ -239,11 +269,14 @@ class Radio:
         if not nid or nid == BROADCAST:
             return
         p = n.get("position") or {}
+        lat, lon = p.get("latitude"), p.get("longitude")
+        if lat is None or lon is None or not valid_position(lat, lon):
+            lat = lon = None  # Keep the last complete, usable position.
         m = n.get("deviceMetrics") or {}
         self.store.upsert_node(
             nid, num=n.get("num"), long_name=u.get("longName"), short_name=u.get("shortName"),
             hw_model=u.get("hwModel"), role=u.get("role"), last_heard=n.get("lastHeard"),
-            snr=n.get("snr"), hops=n.get("hopsAway"), lat=p.get("latitude"), lon=p.get("longitude"),
+            snr=n.get("snr"), hops=n.get("hopsAway"), lat=lat, lon=lon,
             alt=p.get("altitude"), battery=m.get("batteryLevel"), chan_util=m.get("channelUtilization"),
             air_util=m.get("airUtilTx"), via_mqtt=1 if n.get("viaMqtt") else None)
 
@@ -297,7 +330,7 @@ class Radio:
                 self.iface = iface
                 info = iface.getMyNodeInfo() or {}
                 u = info.get("user") or {}
-                self.me = {"id": u.get("id"), "long": u.get("longName"),
+                self.me = {"id": u.get("id") or num_to_id(info.get("num")), "long": u.get("longName"),
                            "short": u.get("shortName"), "num": info.get("num")}
                 self.channels = self.read_channels(iface)
                 self.radio_cfg = self.read_radio_cfg(iface)
@@ -477,17 +510,25 @@ def make_handler(app):
                         return self.send_body(fh.read(), "image/jpeg")
                 return self.send_json({"error": "not found"}, 404)
             if path == "/api/state":
+                now = time.time()
+                me = radio.me.get("id")
                 counts = store.q("SELECT (SELECT COUNT(*) FROM nodes) AS nodes,"
                                  " (SELECT COUNT(*) FROM messages) AS messages,"
-                                 " (SELECT COUNT(*) FROM packets) AS packets")[0]
+                                 " (SELECT COUNT(*) FROM packets) AS packets,"
+                                 " (SELECT COUNT(*) FROM nodes WHERE node_id<>? AND last_heard BETWEEN ? AND ?) + 1 AS online",
+                                 (me, now - ONLINE_WINDOW, now))[0]
+                if not radio.connected or not me:
+                    counts["online"] = None
                 return self.send_json({
                     "connected": radio.connected, "status": radio.status, "target": radio.target,
                     "me": radio.me, "channels": radio.channels, "since": radio.since,
                     "last_rx": radio.last_rx, "counts": counts, "home": app.home,
-                    "max_bytes": MAX_TEXT_BYTES, "radio": radio.radio_cfg, "now": time.time()})
+                    "max_bytes": MAX_TEXT_BYTES, "radio": radio.radio_cfg, "now": now})
             if path == "/api/nodes":
-                return self.send_json(store.q(
-                    "SELECT * FROM nodes ORDER BY COALESCE(last_heard,0) DESC, long_name"))
+                rows = store.q("SELECT * FROM nodes ORDER BY COALESCE(last_heard,0) DESC, long_name")
+                for node in rows:
+                    node["location"] = nearby_place(node["lat"], node["lon"])
+                return self.send_json(rows)
             if path == "/api/messages":
                 after = arg("after", -1)
                 if after >= 0:
@@ -497,23 +538,34 @@ def make_handler(app):
                                    " ORDER BY id", (min(max(arg("last", 300), 1), 2000),))
                 updates = store.q("SELECT id, status FROM messages WHERE direction='out'"
                                   " ORDER BY id DESC LIMIT 30")
-                return self.send_json({"messages": rows, "updates": updates})
+                me = radio.me.get("id")
+                result = {"messages": rows, "updates": updates, "owner": me,
+                          "conversations": store.conversations(me)}
+                if "peer" in qs:
+                    result["thread"] = store.thread(me, qs["peer"][0], arg("thread_after"))
+                return self.send_json(result)
             if path == "/api/packets":
                 return self.send_json(store.q(
                     "SELECT p.*, n.long_name AS from_name FROM packets p"
                     " LEFT JOIN nodes n ON n.node_id=p.from_id ORDER BY p.id DESC LIMIT ?",
                     (min(max(arg("limit", 200), 1), 2000),)))
-            if path == "/export/messages.csv":
-                return self.send_csv("mesh-messages.csv", store.q(
-                    "SELECT datetime(ts,'unixepoch','localtime') AS time, direction, from_id, from_name,"
-                    " to_id, channel, text, snr, rssi, hops, status FROM messages ORDER BY id"))
+            if path in ("/export/messages.csv", "/export/my-messages.csv"):
+                sql = ("SELECT datetime(ts,'unixepoch','localtime') AS time, direction, from_id, from_name,"
+                       " to_id, channel, text, snr, rssi, hops, status FROM messages")
+                if path == "/export/my-messages.csv":
+                    return self.send_csv("mesh-my-messages.csv", store.q(
+                        f"{sql} WHERE {DIRECT_MESSAGES} ORDER BY id", {"me": radio.me.get("id")}))
+                return self.send_csv("mesh-messages.csv", store.q(sql + " ORDER BY id"))
             if path == "/export/nodes.csv":
-                return self.send_csv("mesh-nodes.csv", store.q(
+                rows = store.q(
                     "SELECT node_id, long_name, short_name, hw_model, role,"
                     " datetime(first_seen,'unixepoch','localtime') AS first_seen,"
                     " datetime(last_heard,'unixepoch','localtime') AS last_heard,"
                     " snr, hops, lat, lon, alt, battery, chan_util, air_util, packets"
-                    " FROM nodes ORDER BY COALESCE(last_heard,0) DESC"))
+                    " FROM nodes ORDER BY COALESCE(last_heard,0) DESC")
+                for node in rows:
+                    node["location"] = nearby_place(node["lat"], node["lon"])
+                return self.send_csv("mesh-nodes.csv", rows)
             if path == "/export/packets.csv":
                 return self.send_csv("mesh-packets.csv", store.q(
                     "SELECT datetime(ts,'unixepoch','localtime') AS time, from_id, to_id, portnum,"
@@ -530,7 +582,7 @@ def make_handler(app):
             if gate != "ok":
                 return self.send_json({"error": "access key required" if gate == "login" else "forbidden"},
                                       401 if gate == "login" else 403)
-            if path != "/api/send":
+            if path not in ("/api/send", "/api/read"):
                 return self.send_json({"error": "not found"}, 404)
             if "application/json" not in (self.headers.get("Content-Type") or ""):
                 return self.send_json({"error": "send JSON"}, 415)
@@ -539,6 +591,18 @@ def make_handler(app):
                 if length <= 0 or length > 4096:
                     raise ValueError("bad request size")
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(data, dict):
+                    return self.send_json({"error": "expected a JSON object"}, 400)
+                if path == "/api/read":
+                    me, peer, through = radio.me.get("id"), data.get("peer"), data.get("through")
+                    if not me or data.get("owner") != me:
+                        return self.send_json({"error": "radio identity changed"}, 409)
+                    if (not isinstance(peer, str) or peer in ("", BROADCAST, me)
+                            or type(through) is not int or not 0 < through < 2**63):
+                        raise ValueError("invalid conversation or message ID")
+                    store.x("UPDATE messages SET dm_read=1 WHERE direction='in' AND to_id=? AND from_id=?"
+                            " AND dm_read=0 AND id<=?", (me, peer, through))
+                    return self.send_json({"owner": me, "conversations": store.conversations(me)})
                 row = radio.send(data.get("text"), data.get("to") or BROADCAST, int(data.get("channel") or 0))
                 return self.send_json({"ok": True, "id": row})
             except (ValueError, RuntimeError) as exc:

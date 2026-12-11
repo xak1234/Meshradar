@@ -98,7 +98,15 @@ or phone app over Wi-Fi, or send through the console's API instead.
   or Fit. Only stations that broadcast a position can be placed.
 - **Readouts**: signal to noise (needle and digits), hops, stations heard, channel use, clock and a byte
   counter for the 200-byte message limit.
-- **Lower panel**: station register, message log, packet log, each downloadable as CSV.
+- **Station register** shows the nearest named settlement within 25 km of a station's last shared
+  position. The lookup runs offline. **Unknown** means the station has no usable position or no
+  settlement is close enough. The footer counts the linked radio and other stations heard in the
+  last two hours. While disconnected it shows the count as unavailable.
+- **My messages** groups incoming and outgoing direct messages by the other station. Select its
+  name to open the full conversation and reply. The pulsing red number on **Message log** counts
+  unread incoming DMs. Opening a conversation in Traffic clears that conversation's count across
+  browsers and the phone app. Existing messages are treated as read when upgrading.
+- The station register, message log, personal conversations and packet log each have a CSV download.
 - Sent messages show *heard by mesh* when a relay repeats them, *delivered* when a direct message is
   acknowledged, or the failure reason.
 
@@ -108,7 +116,7 @@ To use the plain yellow case instead of the artwork, remove `class="skin"` from 
 
 `GET /api/state`, `/api/nodes`, `/api/messages?after=<id>`, `/api/packets`;
 `POST /api/send` with `{"text": "...", "to": "^all" | "!nodeid", "channel": 0}`;
-CSV at `/export/messages.csv`, `/export/nodes.csv`, `/export/packets.csv`.
+CSV at `/export/messages.csv`, `/export/my-messages.csv`, `/export/nodes.csv`, `/export/packets.csv`.
 Requests whose `Host` or `Origin` isn't local are refused.
 
 ## 3. Optional: start at logon and watch it
@@ -150,3 +158,9 @@ The workflow in `.github/workflows/android.yml` builds and signs it on `apk-v*` 
 ## Licence
 
 GPL-3.0, the same as the Meshtastic firmware and Python library this builds on. See `LICENSE`.
+
+The bundled place names and coordinates are from [GeoNames](https://www.geonames.org/), licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The reduced gazetteer contains
+settlement names, country codes and coordinates. To rebuild it, download
+[cities500.zip](https://download.geonames.org/export/dump/cities500.zip) and run
+`python tools/build_places.py cities500.zip data/places.tsv.gz`.

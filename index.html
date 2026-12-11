@@ -20,7 +20,7 @@
     background:
       repeating-linear-gradient(90deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px),
       linear-gradient(160deg, var(--case-hi) 0%, var(--case) 38%, #c99a0c 100%);
-    display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); gap: 12px;
+    display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); gap: 12px;
   }
   /* engraved lettering on the yellow case */
   .eng { font-stretch: 80%; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; font-size: 11px; color: var(--ink); }
@@ -126,8 +126,19 @@
 
   /* ---------- lower deck: station register / packet log ---------- */
   .lower { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; }
-  .lbar { display: flex; align-items: center; gap: 10px; }
+  .lbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .lbar .key { flex: none; padding: 7px 14px; }
+  .dm-badge { display: inline-block; min-width: 1.5em; margin-left: .5em; padding: 0 .3em;
+    border: 1px solid #ff786a; border-radius: .7em; color: #ff786a; background: #300904;
+    font: bold 13px/1.35 var(--mono); text-align: center; animation: dm-pulse 1.6s ease-in-out infinite; }
+  .dm-badge[hidden] { display: none; }
+  @keyframes dm-pulse { 50% { color: #ffb7ae; border-color: #ffb7ae; box-shadow: 0 0 7px #ff5947; } }
+  .node-footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px;
+    padding: 6px 12px; font-size: 12px; }
+  .node-footer strong { font-size: 14px; }
+  .thread-link { appearance: none; background: transparent; border: 0; padding: 0;
+    color: inherit; font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+  #threads td:nth-child(3) { overflow-wrap: anywhere; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { position: sticky; top: 0; z-index: 1; background: var(--glass); text-align: left; font-weight: 400; font-size: 11px; color: #58c9ad; padding: 8px 10px 6px; border-bottom: 1px solid var(--vfd-dim); white-space: nowrap; }
   td { padding: 6px 10px; border-bottom: 1px solid var(--vfd-ghost); vertical-align: middle; }
@@ -175,7 +186,7 @@
   #msgtable tbody tr:hover td { background: rgba(125, 249, 216, .07); }
   #msgtable tr.out td { color: var(--amber); }
   @media (max-width: 980px) {
-    body { height: auto; min-height: 100%; grid-template-rows: auto auto auto; }
+    body { height: auto; min-height: 100%; grid-template-rows: auto auto auto auto; }
     .deck { grid-template-columns: 1fr 1fr; }
     .display { grid-column: 1 / -1; grid-row: 1; height: 60vh; }
     .lower .glass { height: 55vh; }
@@ -210,7 +221,7 @@
     .rinfo { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; }
     .rtools { flex-wrap: wrap; }
   }
-  @media (prefers-reduced-motion: reduce) { .knob, #needle { transition: none; } .lamp.blink i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .knob, #needle { transition: none; } .lamp.blink i { animation: none; } .dm-badge { animation-duration: 3s; } }
   /* ---------- FRANKEE skin: the artwork replaces the yellow case. Remove class="skin" from <body class="skin"> for the yellow set. ---------- */
   body.skin {
     --ink: #92fc62; --vfd: #92fc62; --vfd-dim: #2f6a22; --vfd-ghost: #12260f; --bone: #c9ffb0; --case: #0d2a10; --case-hi: #92fc62;
@@ -333,7 +344,8 @@
   <div class="lbar">
     <span class="screw"></span>
     <button class="key on" id="showNodes" type="button">Station register</button>
-    <button class="key" id="showMsgs" type="button">Message log</button>
+    <button class="key" id="showMsgs" type="button">Message log<span class="dm-badge" id="dmBadge" hidden></span></button>
+    <button class="key" id="showMine" type="button">My messages</button>
     <button class="key" id="showPkts" type="button">Packet log</button>
     <span class="eng" id="counts"></span>
     <span class="grow"></span>
@@ -342,7 +354,7 @@
     <span class="screw"></span>
   </div>
   <div class="glass" id="nodewrap"><div class="scroll fill">
-    <table id="nodes"><thead><tr><th>Station</th><th>Hardware</th><th class="r">Hops</th><th>Signal</th><th class="r">Last heard</th><th class="r">Packets</th><th>Position</th></tr></thead><tbody></tbody></table>
+    <table id="nodes"><thead><tr><th>Station</th><th>Hardware</th><th class="r">Hops</th><th>Signal</th><th class="r">Last heard</th><th class="r">Packets</th><th title="Nearest settlement to the last shared position, from GeoNames">Location</th><th>Position</th></tr></thead><tbody></tbody></table>
   </div></div>
   <div class="glass hide" id="pktwrap"><div class="scroll fill">
     <table id="packets"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Type</th><th class="r">Hops</th><th class="r">SNR</th><th class="r">RSSI</th><th>Detail</th></tr></thead><tbody></tbody></table>
@@ -350,20 +362,35 @@
   <div class="glass hide" id="msgwrap"><div class="scroll fill">
     <table id="msgtable"><thead><tr><th>Time</th><th>From</th><th>To</th><th>Message</th><th class="r">Hops</th><th class="r">SNR</th><th>Status</th></tr></thead><tbody></tbody></table>
   </div></div>
+  <div class="glass hide" id="minewrap"><div class="scroll fill">
+    <table id="threads"><thead><tr><th>Conversation</th><th>Last active</th><th>Last message</th><th class="r">Unread</th></tr></thead><tbody></tbody></table>
+  </div></div>
 </div>
+<footer class="glass node-footer">
+  <strong>Nodes online <span id="onlineCount">—</span></strong>
+  <span id="onlineDetail">Waiting for radio</span>
+</footer>
 
 <script>
 "use strict";
 const S = { msgs: [], nodes: [], names: {}, lastId: -1, conv: "ch:0", lower: "nodes", unread: {}, state: null, tick: 0,
-            maxBytes: 200, stations: [], lastPackets: null, booted: false };
+            maxBytes: 200, stations: [], lastPackets: null, conversations: [], thread: [], tuning: 0 };
 const $ = id => document.getElementById(id);
+const textInput = /** @type {HTMLInputElement} */ ($("text"));
+const sendButton = /** @type {HTMLButtonElement} */ ($("send"));
+const radarCanvas = /** @type {HTMLCanvasElement} */ ($("rcv"));
+const tableBody = id => /** @type {HTMLTableElement} */ ($(id)).tBodies[0];
 const NS = "http://www.w3.org/2000/svg";
 const enc = new TextEncoder();
 const SWEEP = 135;
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
 function svg(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
-async function getJSON(url) { const r = await fetch(url, { cache: "no-store" }); return r.json(); }
+async function getJSON(url, options = {}) {
+  const r = await fetch(url, { cache: "no-store", ...options });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
 const pad = n => String(n).padStart(2, "0");
 const has = v => v !== null && v !== undefined;
 function fmtTime(ts) {
@@ -382,8 +409,15 @@ function km(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 const nameOf = id => id === "^all" ? "everyone" : (S.names[id] || id || "?");
-const convKey = m => m.to_id === "^all" ? "ch:" + (m.channel || 0) : (m.direction === "in" ? m.from_id : m.to_id);
 const myId = () => S.state && S.state.me ? S.state.me.id : null;
+function convKey(m) {
+  if (m.to_id === "^all") return "ch:" + (m.channel || 0);
+  const me = myId();
+  if (!me || m.from_id === m.to_id) return null;
+  if (m.direction === "in" && m.to_id === me && m.from_id !== "^all") return m.from_id;
+  if (m.direction === "out" && m.from_id === me) return m.to_id;
+  return null;
+}
 const nodeById = id => S.nodes.find(n => n.node_id === id);
 
 /* ---- seven-segment readouts ---- */
@@ -418,6 +452,8 @@ function buildStations() {
     list.push({ key: "ch:" + c.index, label: c.primary ? "Public" : c.name, sub: "public channel, anyone in range can read it", ch: true });
   const others = S.nodes.filter(n => n.node_id !== myId()).sort((a, b) => (a.first_seen || 0) - (b.first_seen || 0));
   for (const n of others) list.push({ key: n.node_id, label: n.long_name || n.node_id, sub: "direct to " + n.node_id + ", only this station can read it", ch: false });
+  for (const c of S.conversations) if (!list.some(s => s.key === c.peer))
+    list.push({ key: c.peer, label: nameOf(c.peer), sub: "direct to " + c.peer, ch: false });
   for (const m of S.msgs) { const k = convKey(m); if (k && !list.some(s => s.key === k)) list.push({ key: k, label: nameOf(k), sub: "direct to " + k, ch: false }); }
   S.stations = list;
   if (!list.some(s => s.key === S.conv)) S.conv = list[0].key;
@@ -435,7 +471,7 @@ function renderDial() {
   });
   $("knob").style.transform = "rotate(" + angleOf(idx) + "deg)";
   const st = S.stations[idx], d = $("dial");
-  d.setAttribute("aria-valuemax", S.stations.length - 1); d.setAttribute("aria-valuenow", idx); d.setAttribute("aria-valuetext", st.label);
+  d.setAttribute("aria-valuemax", String(S.stations.length - 1)); d.setAttribute("aria-valuenow", String(idx)); d.setAttribute("aria-valuetext", st.label);
   $("tunedName").textContent = st.label; $("tunedSub").textContent = st.ch ? "public channel" : st.key;
   $("headName").textContent = st.label; $("headSub").textContent = st.sub;
   $("toLabel").textContent = st.ch ? "To everyone" : "To " + st.label;
@@ -443,8 +479,12 @@ function renderDial() {
 }
 function tune(key) {
   if (!S.stations.some(s => s.key === key)) return;
-  S.conv = key; delete S.unread[key];
+  const changed = S.conv !== key;
+  if (changed) { S.thread = []; S.tuning++; }
+  S.conv = key;
+  if (key.startsWith("ch:")) delete S.unread[key];
   renderDial(); renderLog(true); renderNodes(); renderReadouts(); renderWaiting(); updateCount();
+  if (changed && !key.startsWith("ch:")) poll();
 }
 function step(n) { const i = Math.min(S.stations.length - 1, Math.max(0, stationIndex() + n)); tune(S.stations[i].key); }
 function dialFromPointer(ev) {
@@ -503,7 +543,12 @@ function renderReadouts() {
 function renderClock() { const d = new Date(); sevenSeg($("segClock"), pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())); }
 
 /* ---- header, lamps ---- */
-function flash(id) { const l = $(id); l.classList.add("on"); clearTimeout(l._t); l._t = setTimeout(() => l.classList.remove("on"), 450); }
+const lampTimers = new Map();
+function flash(id) {
+  const lamp = $(id); lamp.classList.add("on");
+  clearTimeout(lampTimers.get(id));
+  lampTimers.set(id, setTimeout(() => lamp.classList.remove("on"), 450));
+}
 function renderHeader() {
   const st = S.state; if (!st) return;
   if (st.me && st.me.id) { $("call").textContent = st.me.long || "Mesh Console"; $("ident").textContent = st.me.id + " · emergency mesh set"; }
@@ -511,6 +556,9 @@ function renderHeader() {
   link.classList.toggle("on", true); link.classList.toggle("red", !st.connected); link.classList.toggle("blink", !st.connected);
   $("linkText").textContent = st.connected ? "Radio " + st.target + " linked" : (/^error|lost/.test(st.status) ? "No link: radio at " + st.target + " not answering, retrying" : "No link: " + st.status);
   $("counts").textContent = st.counts.messages + " messages, " + st.counts.packets + " packets logged";
+  $("onlineCount").textContent = has(st.counts.online) ? String(st.counts.online) : "—";
+  $("onlineDetail").textContent = has(st.counts.online) ? "This radio + stations heard in the last 2 hours"
+    : (st.connected ? "Waiting for radio identity" : "Radio offline");
   if (S.lastPackets !== null && st.counts.packets > S.lastPackets) flash("lampRx");
   S.lastPackets = st.counts.packets;
   const waiting = S.msgs.some(m => m.direction === "out" && (m.status === "sending" || m.status === "sent") && Date.now() / 1000 - m.ts < 45);
@@ -524,7 +572,7 @@ function renderWaiting() {
   for (const k in S.unread) {
     if (!S.unread[k]) continue;
     const b = el("button", "chip", S.unread[k] + " new: " + (k.startsWith("ch:") ? "Public" : nameOf(k)));
-    b.type = "button"; b.addEventListener("click", () => tune(k)); box.append(b);
+    b.type = "button"; b.addEventListener("click", () => openConversation(k)); box.append(b);
   }
 }
 
@@ -533,9 +581,10 @@ function renderLog(forceBottom) {
   const wrap = $("logwrap"), box = $("log");
   const atBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 60;
   box.textContent = "";
-  const list = S.msgs.filter(m => convKey(m) === S.conv);
+  const list = S.conv.startsWith("ch:") ? S.msgs.filter(m => convKey(m) === S.conv) : S.thread;
   if (!list.length) box.append(el("div", "idle", S.conv.startsWith("ch:")
     ? "No traffic on this channel yet. Anything a station in range sends will print here."
+    : S.conversations.some(c => c.peer === S.conv) ? "Loading conversation…"
     : "No direct traffic with " + nameOf(S.conv) + " yet. Type below to send the first message."));
   for (const m of list) {
     const out = m.direction === "out", row = el("div", "line glow" + (out ? " out" : ""));
@@ -554,9 +603,9 @@ function renderLog(forceBottom) {
   if (atBottom || forceBottom) wrap.scrollTop = wrap.scrollHeight;
 }
 function updateCount() {
-  const n = enc.encode($("text").value.trim()).length;
+  const n = enc.encode(textInput.value.trim()).length;
   sevenSeg($("segBytes"), fixed(Math.min(n, 999), 3));
-  $("send").disabled = !(S.state && S.state.connected) || n === 0 || n > S.maxBytes;
+  sendButton.disabled = !(S.state && S.state.connected) || n === 0 || n > S.maxBytes;
   $("err").textContent = n > S.maxBytes ? "Too long: " + n + " of " + S.maxBytes + " bytes. Shorten it to transmit." : ($("err").dataset.keep || "");
 }
 
@@ -568,7 +617,7 @@ function signalBar(snr) {
   return b;
 }
 function renderNodes() {
-  const body = $("nodes").tBodies[0]; body.textContent = "";
+  const body = tableBody("nodes"); body.textContent = "";
   const home = S.state && Array.isArray(S.state.home) ? S.state.home : null;
   for (const n of S.nodes) {
     const self = n.node_id === myId(), tr = el("tr", self ? "self" : (S.conv === n.node_id ? "sel" : ""));
@@ -581,13 +630,14 @@ function renderNodes() {
       a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); setMode("radar"); showInfo(n.node_id); }); pos.append(a);
     } else pos.append(el("small", "", "not shared"));
     tr.append(name, el("td", "", (n.hw_model || "unknown").replace(/_/g, " ")), el("td", "r", has(n.hops) ? (n.hops === 0 ? "direct" : n.hops) : "–"),
-      sig, el("td", "r", self ? "–" : ago(n.last_heard)), el("td", "r", n.packets || 0), pos);
-    if (!self) tr.addEventListener("click", () => { tune(n.node_id); $("text").focus(); });
+      sig, el("td", "r", self ? "–" : ago(n.last_heard)), el("td", "r", n.packets || 0),
+      el("td", "", n.location ? "Near " + n.location : "Unknown"), pos);
+    if (!self) tr.addEventListener("click", () => { tune(n.node_id); textInput.focus(); });
     body.append(tr);
   }
 }
 async function loadPackets() {
-  const rows = await getJSON("/api/packets?limit=300"), body = $("packets").tBodies[0]; body.textContent = "";
+  const rows = await getJSON("/api/packets?limit=300"), body = tableBody("packets"); body.textContent = "";
   for (const p of rows) {
     const tr = el("tr");
     tr.append(el("td", "", fmtTime(p.ts)), el("td", "", p.from_name || nameOf(p.from_id)), el("td", "", nameOf(p.to_id)),
@@ -598,34 +648,85 @@ async function loadPackets() {
 }
 function renderMsgTable() {
   if (S.lower !== "msgs") return;
-  const body = $("msgtable").tBodies[0]; body.textContent = "";
+  const body = tableBody("msgtable"); body.textContent = "";
   if (!S.msgs.length) { const tr = el("tr"), td = el("td", "", "No messages logged yet."); td.colSpan = 7; tr.append(td); body.append(tr); return; }
   for (const m of S.msgs.slice().reverse()) {
     const out = m.direction === "out", tr = el("tr", out ? "out" : "");
     tr.append(el("td", "", fmtTime(m.ts)), el("td", "", out ? "You" : (S.names[m.from_id] || m.from_name || m.from_id)),
       el("td", "", nameOf(m.to_id)), el("td", "", m.text || ""), el("td", "r", has(m.hops) ? m.hops : "\u2013"),
       el("td", "r", has(m.snr) ? Number(m.snr).toFixed(1) : "\u2013"), el("td", "", out ? (m.status || "") : "received"));
-    tr.title = "Open this conversation on the dial";
-    tr.addEventListener("click", () => tune(convKey(m)));
+    const key = convKey(m);
+    if (key) {
+      tr.title = "Open this conversation on the dial";
+      tr.addEventListener("click", () => openConversation(key));
+    }
     body.append(tr);
   }
 }
 const LOWER = {
   nodes: { wrap: "nodewrap", btn: "showNodes", csv: "/export/nodes.csv", file: "mesh-stations.csv" },
   msgs: { wrap: "msgwrap", btn: "showMsgs", csv: "/export/messages.csv", file: "mesh-messages.csv" },
+  mine: { wrap: "minewrap", btn: "showMine", csv: "/export/my-messages.csv", file: "mesh-my-messages.csv" },
   packets: { wrap: "pktwrap", btn: "showPkts", csv: "/export/packets.csv", file: "mesh-packets.csv" }
 };
 function setLower(which) {
   S.lower = which;
-  for (const k in LOWER) { $(LOWER[k].wrap).classList.toggle("hide", k !== which); $(LOWER[k].btn).classList.toggle("on", k === which); }
-  const dl = $("dl"); dl.href = LOWER[which].csv; dl.setAttribute("download", LOWER[which].file);
+  for (const k in LOWER) {
+    $(LOWER[k].wrap).classList.toggle("hide", k !== which);
+    $(LOWER[k].btn).classList.toggle("on", k === which);
+    $(LOWER[k].btn).setAttribute("aria-pressed", String(k === which));
+  }
+  const dl = $("dl"); dl.setAttribute("href", LOWER[which].csv); dl.setAttribute("download", LOWER[which].file);
   dl.title = "Save this list as a spreadsheet file";
   if (which === "packets") loadPackets();
   if (which === "msgs") renderMsgTable();
+  if (which === "mine") renderConversations();
 }
 $("showNodes").addEventListener("click", () => setLower("nodes"));
 $("showMsgs").addEventListener("click", () => setLower("msgs"));
+$("showMine").addEventListener("click", () => setLower("mine"));
 $("showPkts").addEventListener("click", () => setLower("packets"));
+
+function openConversation(key) {
+  tune(key);
+  setMode("traffic");
+  textInput.focus();
+}
+
+function renderConversations() {
+  if (S.lower !== "mine") return;
+  const body = tableBody("threads");
+  body.textContent = "";
+  if (!S.conversations.length) {
+    const row = el("tr"), cell = el("td", "", myId() ? "No direct conversations yet." : "Waiting for radio identity.");
+    cell.colSpan = 4; row.append(cell); body.append(row);
+  }
+  for (const c of S.conversations) {
+    const row = el("tr"), cell = el("td");
+    const peer = S.names[c.peer] || (c.direction === "in" && c.from_name) || c.peer;
+    const link = el("button", "thread-link", peer);
+    link.type = "button"; link.addEventListener("click", () => openConversation(c.peer));
+    cell.append(link);
+    row.append(cell, el("td", "", fmtTime(c.ts)), el("td", "", (c.direction === "out" ? "You: " : "") + (c.text || "")),
+      el("td", "r", c.unread || "—"));
+    body.append(row);
+  }
+}
+
+function updateInbox(conversations) {
+  S.conversations = conversations;
+  let total = 0;
+  for (const key of Object.keys(S.unread)) if (!key.startsWith("ch:")) delete S.unread[key];
+  for (const c of conversations) {
+    if (c.unread) S.unread[c.peer] = c.unread;
+    total += c.unread;
+  }
+  const badge = $("dmBadge");
+  badge.hidden = total === 0;
+  badge.textContent = total ? String(total) : "";
+  $("showMsgs").setAttribute("aria-label", total ? "Message log, " + total + " unread direct messages" : "Message log");
+  renderConversations();
+}
 
 /* ---- radar ---- */
 const R = { on: false, range: null, auto: true, map: true, sweep: true, sel: null, blips: [], key: "", raf: 0, start: performance.now() };
@@ -675,7 +776,7 @@ function buildTiles(g) {
   }
 }
 function drawRadar(now) {
-  const cv = $("rcv"), list = placed();
+  const cv = radarCanvas, list = placed();
   if (R.auto || !R.range) R.range = autoRange(list);
   const g = radarGeom(); if (!g.w || !g.h) return;
   const dpr = window.devicePixelRatio || 1;
@@ -704,7 +805,10 @@ function drawRadar(now) {
     ctx.beginPath(); ctx.moveTo(g.cx + r1 * Math.cos(a), g.cy + r1 * Math.sin(a)); ctx.lineTo(g.cx + g.radius * Math.cos(a), g.cy + g.radius * Math.sin(a)); ctx.stroke();
   }
   ctx.globalAlpha = .95; ctx.textAlign = "center";
-  [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([s, d]) => { const a = (d - 90) * Math.PI / 180; ctx.fillText(s, g.cx + (g.radius + 12) * Math.cos(a), g.cy + (g.radius + 12) * Math.sin(a)); });
+  ["N", "E", "S", "W"].forEach((label, i) => {
+    const angle = (i - 1) * Math.PI / 2;
+    ctx.fillText(label, g.cx + (g.radius + 12) * Math.cos(angle), g.cy + (g.radius + 12) * Math.sin(angle));
+  });
   const sweep = R.sweep ? ((now - R.start) / 4000 * Math.PI * 2) % (Math.PI * 2) : null;
   if (sweep !== null) {
     const a = sweep - Math.PI / 2, tail = 0.9;
@@ -783,7 +887,7 @@ function showInfo(id) {
   add("Hardware", (n.hw_model || "unknown").replace(/_/g, " "));
   box.append(dl);
   const row = el("div", "row"), talk = el("button", "key", "Message");
-  talk.type = "button"; talk.addEventListener("click", () => { tune(id); setMode("traffic"); $("text").focus(); });
+  talk.type = "button"; talk.addEventListener("click", () => { tune(id); setMode("traffic"); textInput.focus(); });
   row.append(talk);
   if (has(n.lat) && has(n.lon)) {
     const a = el("a", "key", "Open map"); a.target = "_blank"; a.rel = "noopener";
@@ -798,7 +902,7 @@ function zoom(dir) {
   renderRadarLegend(); if (reduceMotion) drawRadar(performance.now());
 }
 (function wireRadar() {
-  const cv = $("rcv");
+  const cv = radarCanvas;
   const hit = ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let best = null, bd = 16; for (const b of R.blips) { const d = Math.hypot(b.x - x, b.y - y); if (d < bd) { bd = d; best = b; } } return best; };
   cv.addEventListener("click", ev => { const b = hit(ev); if (b) showInfo(b.id); else hideInfo(); });
   cv.addEventListener("mousemove", ev => { cv.style.cursor = hit(ev) ? "pointer" : "default"; });
@@ -815,51 +919,94 @@ function zoom(dir) {
 })();
 
 /* ---- polling ---- */
+let polling = false;
 async function poll() {
+  if (polling) return;
+  polling = true;
   try {
+    const previousOwner = myId();
     S.state = await getJSON("/api/state");
+    if (previousOwner !== myId()) { S.thread = []; S.tuning++; }
     const first = S.lastId < 0;
-    const data = await getJSON(first ? "/api/messages?last=500" : "/api/messages?after=" + S.lastId);
-    let changed = first;
+    const peer = S.conv.startsWith("ch:") ? null : S.conv, tuning = S.tuning;
+    const query = new URLSearchParams(first ? { last: "500" } : { after: String(S.lastId) });
+    if (peer) {
+      query.set("peer", peer);
+      query.set("thread_after", String(S.thread.length ? S.thread[S.thread.length - 1].id : 0));
+    }
+    const data = await getJSON("/api/messages?" + query);
+    let changed = first || previousOwner !== myId();
     for (const m of data.messages) {
       S.msgs.push(m); S.lastId = Math.max(S.lastId, m.id); changed = true;
       const k = convKey(m);
-      if (!first && m.direction === "in" && (k !== S.conv || document.hidden)) S.unread[k] = (S.unread[k] || 0) + 1;
+      if (!first && k && k.startsWith("ch:") && m.direction === "in" && (k !== S.conv || document.hidden))
+        S.unread[k] = (S.unread[k] || 0) + 1;
     }
     if (first && S.lastId < 0) S.lastId = 0;
-    for (const u of data.updates) { const m = S.msgs.find(x => x.id === u.id); if (m && m.status !== u.status) { m.status = u.status; changed = true; } }
+    const inbox = data.owner === myId() ? data.conversations : [];
+    const inboxChanged = JSON.stringify(inbox) !== JSON.stringify(S.conversations);
+    if (inboxChanged || changed) updateInbox(inbox);
+    if (peer && tuning === S.tuning && data.owner === myId() && data.thread.length) {
+      for (const m of data.thread) S.thread.push(m);
+      changed = true;
+    }
+    for (const u of data.updates) {
+      for (const list of [S.msgs, S.thread]) {
+        const m = list.find(x => x.id === u.id);
+        if (m && m.status !== u.status) { m.status = u.status; changed = true; }
+      }
+    }
     if (first || S.tick % 3 === 0 || changed) {
       S.nodes = await getJSON("/api/nodes");
       S.names = {}; for (const n of S.nodes) if (n.long_name) S.names[n.node_id] = n.long_name;
-      buildStations(); renderDial(); renderNodes(); renderReadouts();
+      buildStations(); renderNodes(); renderReadouts();
+      if (first || changed) renderConversations();
     }
+    if (first || S.tick % 3 === 0 || changed || inboxChanged) renderDial();
     renderHeader(); renderWaiting(); updateCount();
     if (changed) { if (!R.on) renderLog(first); renderMsgTable(); }
     if (R.on) { renderRadarLegend(); if (reduceMotion) drawRadar(performance.now()); if (R.sel) showInfo(R.sel); }
-    if (S.lower === "packets" && S.tick % 3 === 0) loadPackets();
+    if (S.lower === "packets" && S.tick % 3 === 0) await loadPackets();
+    // A receipt covers only the messages already displayed in the foreground thread.
+    if (peer && tuning === S.tuning && !R.on && !document.hidden && S.unread[peer] && S.thread.length) {
+      const owner = myId(), through = S.thread[S.thread.length - 1].id;
+      const receipt = await getJSON("/api/read", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner, peer, through }) });
+      if (receipt.owner === myId()) {
+        updateInbox(receipt.conversations); renderWaiting(); renderDial(); renderHeader();
+      }
+    }
   } catch (e) {
     const link = $("lampLink"); link.classList.add("on", "red", "blink");
     $("linkText").textContent = "Console program is not running. Start run.cmd.";
-    $("send").disabled = true;
+    $("onlineCount").textContent = "—"; $("onlineDetail").textContent = "Console unavailable";
+    sendButton.disabled = true;
+  } finally {
+    S.tick++;
+    polling = false;
   }
-  S.tick++;
 }
-$("text").addEventListener("input", () => { delete $("err").dataset.keep; updateCount(); });
+textInput.addEventListener("input", () => { delete $("err").dataset.keep; updateCount(); });
 $("form").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const text = $("text").value.trim(); if (!text) return;
+  const text = textInput.value.trim(); if (!text) return;
   const direct = !S.conv.startsWith("ch:");
-  $("send").disabled = true; delete $("err").dataset.keep; flash("lampTx");
+  sendButton.disabled = true; delete $("err").dataset.keep; flash("lampTx");
   try {
     const r = await fetch("/api/send", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, to: direct ? S.conv : "^all", channel: direct ? 0 : Number(S.conv.slice(3)) }) });
     const res = await r.json();
-    if (res.ok) { $("text").value = ""; await poll(); renderLog(true); }
+    if (res.ok) { textInput.value = ""; await poll(); renderLog(true); }
     else $("err").dataset.keep = "Not transmitted: " + (res.error || "unknown error");
   } catch (e) { $("err").dataset.keep = "Not transmitted: the console program did not answer."; }
   updateCount();
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { delete S.unread[S.conv]; renderWaiting(); renderHeader(); renderDial(); } });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    if (S.conv.startsWith("ch:")) delete S.unread[S.conv];
+    renderWaiting(); renderHeader(); renderDial(); poll();
+  }
+});
 
 /* lamp test, then go live */
 for (const id of ["segSnr", "segHops", "segNodes", "segUtil", "segBytes"]) sevenSeg($(id), "888");
